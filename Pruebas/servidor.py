@@ -4,7 +4,7 @@ Addon: usa los catálogos públicos y agrega dos videos de prueba propios.
 Cuentas: imita lo que la app usa de Supabase, en memoria. El código siempre es 12345678 y el botón del correo trae code=boton-prueba. kevin@prueba.mx es administrador e invitado.
 Los permisos de verdad se prueban aparte, con Postgres.
 """
-import base64, hashlib, json, os, re, threading, time, urllib.request, uuid
+import argparse, base64, copy, hashlib, json, os, re, threading, time, urllib.request, uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlsplit
@@ -19,6 +19,91 @@ BLOCKED = set()
 SESSIONS, DEVICES, GUESTS = {}, [], {"kevin@prueba.mx": None}
 DB = {"profiles": [], "likes": [], "progress": [], "history": []}
 KEYS = {"likes": "title_id", "progress": "video_id", "history": "id"}
+
+# Independent, local-only Stremio fixture. Never accepts real credentials.
+STREMIO = {"items": {}, "sessions": {}, "links": {}, "failures": {}}
+STREMIO_USERS = {"test@stremio.local": "test-password", "other@stremio.local": "test-password"}
+
+def stremio(method, body):
+    def error(message, code=1):
+        return {"error": {"message": message, "code": code}}
+
+    def result(value):
+        return {"result": copy.deepcopy(value)}
+
+    if method == "reset":
+        STREMIO["items"].clear(); STREMIO["sessions"].clear()
+        STREMIO["links"].clear(); STREMIO["failures"].clear()
+        return 200, result(True)
+    if method == "fail":
+        target = body.get("method")
+        if target not in ("login", "getUser", "logout", "datastoreMeta", "datastoreGet", "datastorePut"):
+            return 400, error("Invalid failure target")
+        STREMIO["failures"][target] = {"count": max(0, int(body.get("count", 1))),
+                                        "status": int(body.get("status", 200)),
+                                        "message": str(body.get("message", "Injected failure"))}
+        return 200, result(True)
+    if method == "seed":
+        email, items = body.get("email"), body.get("items")
+        if email not in STREMIO_USERS or not isinstance(items, list) or any(
+            not isinstance(i, dict) or not isinstance(i.get("_id"), str) or not isinstance(i.get("_mtime"), str)
+            for i in items
+        ):
+            return 400, error("Invalid seed")
+        STREMIO["items"][email] = {i["_id"]: copy.deepcopy(i) for i in items}
+        return 200, result(True)
+    if method == "approve":
+        code, email = body.get("code"), body.get("email")
+        if code not in STREMIO["links"] or email not in STREMIO_USERS:
+            return 400, error("Invalid link")
+        STREMIO["links"][code] = stremio_session(email)
+        return 200, result(True)
+    failure = STREMIO["failures"].get(method)
+    if failure and failure["count"] > 0:
+        failure["count"] -= 1
+        return failure["status"], error(failure["message"], 42)
+    if method == "login":
+        email = body.get("email")
+        if email not in STREMIO_USERS or STREMIO_USERS[email] != body.get("password"):
+            return 200, error("Invalid credentials")
+        return 200, result(stremio_session(email))
+    email = STREMIO["sessions"].get(body.get("authKey"))
+    if not email:
+        return 200, error("Session invalid", 2)
+    if method == "getUser":
+        return 200, result({"_id": uid(email), "email": email})
+    if method == "logout":
+        del STREMIO["sessions"][body["authKey"]]
+        return 200, result({"success": True})
+    if method not in ("datastoreMeta", "datastoreGet", "datastorePut"):
+        return 404, error("Unknown method")
+    if body.get("collection") != "libraryItem":
+        return 200, error("Invalid collection")
+    items = STREMIO["items"].setdefault(email, {})
+    if method == "datastoreMeta":
+        return 200, result([[i["_id"], int(when(i["_mtime"]).timestamp() * 1000)] for i in items.values()])
+    if method == "datastoreGet":
+        ids = body.get("ids", [])
+        if not isinstance(ids, list):
+            return 200, error("Invalid ids")
+        return 200, result(list(items.values()) if body.get("all") else [items[i] for i in ids if i in items])
+    changes = body.get("changes")
+    if not isinstance(changes, list) or any(
+        not isinstance(i, dict) or not isinstance(i.get("_id"), str) or not isinstance(i.get("_mtime"), str)
+        or not isinstance(i.get("state"), dict) for i in changes
+    ):
+        return 200, error("Invalid changes")
+    try:
+        for item in changes: when(item["_mtime"])
+    except (ValueError, TypeError):
+        return 200, error("Invalid modification time")
+    for item in changes: items[item["_id"]] = copy.deepcopy(item)
+    return 200, result({"success": True})
+
+def stremio_session(email):
+    key = str(uuid.uuid4())
+    STREMIO["sessions"][key] = email
+    return {"authKey": key, "user": {"_id": uid(email), "email": email}}
 uid = lambda e: str(uuid.uuid5(uuid.NAMESPACE_DNS, e))
 now = lambda: datetime.now(timezone.utc).isoformat()
 when = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))
@@ -142,20 +227,53 @@ class H(BaseHTTPRequestHandler):
 
     def out(self, code, body, kind="application/json", extra={}):
         self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
         for k, v in extra.items(): self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD": self.wfile.write(body)
 
     def do_HEAD(self): self.do_GET()
 
+    def do_OPTIONS(self):
+        self.out(204, b"", extra={"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                                  "Access-Control-Allow-Headers": "Content-Type"})
+
+    def stremio_request(self):
+        u = urlsplit(self.path)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n)) if n else {}
+            if not isinstance(body, dict): raise ValueError("Expected object")
+            with LOCK:
+                if u.path == "/link/api/v2/create" and self.command == "GET":
+                    code = uuid.uuid4().hex[:8]
+                    STREMIO["links"][code] = None
+                    port = self.server.server_address[1]
+                    status, response = 200, {"result": {"code": code, "link": f"http://127.0.0.1:{port}/link/approve?code={code}"}}
+                elif u.path == "/link/api/v2/read" and self.command == "GET":
+                    code = dict(parse_qsl(u.query)).get("code")
+                    session = STREMIO["links"].get(code)
+                    status, response = 200, {"result": session or {}}
+                elif self.command == "POST" and (u.path.startswith("/api/") or u.path.startswith("/prueba/stremio/")):
+                    status, response = stremio(u.path.rsplit("/", 1)[1], body)
+                else:
+                    status, response = 404, {"error": {"message": "Unknown route", "code": 1}}
+        except (ValueError, TypeError, KeyError, OverflowError):
+            status, response = 400, {"error": {"message": "Invalid request", "code": 1}}
+        self.out(status, json.dumps(response).encode())
+
     def account(self):
         u = urlsplit(self.path); n = int(self.headers.get("Content-Length") or 0); raw = self.rfile.read(n) if n else b"{}"
         with LOCK: code, r = cloud(self.command, u.path, dict(parse_qsl(u.query)), self.headers, json.loads(raw))
         self.out(code, b"" if r is None and code != 200 else json.dumps(r).encode())
-    do_POST = do_PATCH = do_PUT = do_DELETE = account
+    def do_POST(self):
+        if self.path.startswith(("/api/", "/prueba/stremio/")): return self.stremio_request()
+        return self.account()
+    do_PATCH = do_PUT = do_DELETE = account
 
     def do_GET(self):
         p = self.path
+        if p.startswith("/link/api/v2/"): return self.stremio_request()
         if p.startswith(("/rest/", "/auth/", "/prueba/")) and "/authorize" not in p: return self.account()
         if p.startswith("/prueba."):
             p = p.split("?")[0]; data = open(os.path.join(HERE, os.path.basename(p)), "rb").read()
@@ -190,4 +308,10 @@ class H(BaseHTTPRequestHandler):
             self.out(200, body)
         except Exception as e: self.out(502, json.dumps({"error": str(e)}).encode())
 
-ThreadingHTTPServer(("127.0.0.1", 7001), H).serve_forever()
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Luneta local test server")
+    parser.add_argument("--port", type=int, default=7001)
+    args = parser.parse_args()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), H)
+    if args.port == 0: print(f"READY {server.server_address[1]}", flush=True)
+    server.serve_forever()
