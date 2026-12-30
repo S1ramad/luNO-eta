@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Un renglón de cualquier lista: qué se dibuja (clase) y lo que lleva dentro (dato) -->
+<component name="Cosa" extends="ContentNode">
+    <interface>
+        <field id="clase" type="string" />
+        <field id="foto" type="string" />
+        <field id="texto" type="string" />
+        <field id="nota" type="string" />
+        <field id="mas" type="string" />
+        <field id="rango" type="integer" value="0" />
+        <field id="avance" type="float" value="-1" />
+        <field id="puesta" type="boolean" value="false" />
+        <field id="apagada" type="boolean" value="false" />
+        <field id="dato" type="assocarray" />
+    </interface>
+</component>

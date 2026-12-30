@@ -1,0 +1,582 @@
+' El reproductor: el video de Roku con los controles de Luneta encima.
+sub init()
+    m.top.focusable = true : f = m.top.createChild("Rectangle") : f.setFields({ width: 1920, height: 1080, color: "0x000000FF" }) : m.telon = imagen(m.top, "", 0, 0, 1920, 1080, "0xFFFFFF55", "scaleToZoom") : m.telon.visible = false : m.v = m.top.createChild("Video") : m.v.setFields({ width: 1920, height: 1080, enableUI: false, notificationInterval: 0.25 })
+    m.frase = [] : m.frases = m.top.createChild("Group") : m.fondoFrase = caja(m.frases, "r24", 0, 0, 60, 60, "0x00000080") : m.fondoFrase.visible = false
+    ' Los subtítulos que dibuja el Roku, con el mismo aspecto
+    m.v.captionStyle = { "Text/Font": "Sans serif proportional", "Text/Effect": "None", "Text/Color": "Bright white", "Text/Opacity": "100%", "Background/Color": "Black", "Background/Opacity": "50%", "Window/Opacity": "Off" }
+    for each d in [[-2, 2], [2, 2], [0, 4], [0, 0]]
+        l = letrero(m.frases, "", 240 + d[0], 0, 52, "semibold", d[0] = 0 and d[1] = 0 ? "0xFFFFFFFF" : "0x000000E0", 1440, 4) : l.horizAlign = "center" : m.frase.push([l, d[1]])
+    end for
+    m.ui = m.top.createChild("Group") : m.sombra = imagen(m.ui, "pkg:/imagenes/reproductor.png", 0, 0, 1920, 1080) : m.pausa = m.ui.createChild("Group") : imagen(m.pausa, "pkg:/imagenes/avatar/circulo.png", 876, 456, 168, 168, "0x00000073") : icono(m.pausa, "play_arrow", 910, 490, 100) : m.pausa.visible = false
+    m.serie = letrero(m.ui, "", 96, 762, 26, "medium", "0xFFFFFFE0") : m.nombre = letrero(m.ui, "", 96, 800, 44, "bold", "0xFFFFFFFF", 1700) : m.estado = icono(m.ui, "play_arrow", 96, 879, 44) : m.va = letrero(m.ui, "0:00", 160, 885, 26, "semibold", "0xFFFFFFFF", 110) : m.falta = letrero(m.ui, "", 1700, 885, 26, "semibold", "0xFFFFFFFF", 124) : m.falta.horizAlign = "right"
+    m.riel = m.ui.createChild("Rectangle") : m.lleno = m.ui.createChild("Rectangle") : m.antes = imagen(m.ui, "pkg:/imagenes/avatar/circulo.png", 0, 889, 24, 24, "0xFFFFFF99") : m.bola = imagen(m.ui, "pkg:/imagenes/avatar/circulo.png", 0, 881, 40, 40) : m.pil = pildoras(m.ui, 96, 950) : m.ayuda = letrero(m.ui, "OK para ver desde aquí   ·   Atrás para quedarte donde ibas", 96, 966, 26, "medium", "0xFFFFFFCC") : m.ayuda.visible = false
+    m.cuadro = m.ui.createChild("Group") : m.cuadro.visible = false : m.tapa = m.cuadro.createChild("Group") : r = m.tapa.createChild("Rectangle") : r.setFields({ width: 480, height: 270, color: "0x14161FFF" }) : m.tapaFoto = imagen(m.tapa, "", 0, 0, 480, 270, "0xFFFFFF60", "scaleToZoom") : m.tapaDice = letrero(m.tapa, "Buscando ese minuto…", 0, 0, 24, "medium", "0xFFFFFFE0", 480) : m.tapaDice.setFields({ height: 270, horizAlign: "center", vertAlign: "center" })
+    for each b in [[-3, -3, 486, 3], [-3, 270, 486, 3], [-3, 0, 3, 270], [480, 0, 3, 270]]
+        r = m.cuadro.createChild("Rectangle") : r.setFields({ translation: [b[0], b[1]], width: b[2], height: b[3], color: "0xFFFFFFB0" })
+    end for
+    m.cuadroVa = letrero(m.cuadro, "", 0, 282, 32, "bold", "0xFFFFFFFF", 480) : m.cuadroVa.horizAlign = "center"
+    m.top.appendChild(m.frases) ' los subtítulos van encima de la sombra de los controles
+    m.gira = m.top.createChild("BusySpinner") : m.gira.poster.uri = "pkg:/imagenes/iconos/replay.png" : m.gira.poster.width = 96 : m.gira.poster.height = 96 : m.gira.translation = [912, 492] : m.nota = m.top.createChild("Group") : m.falla = m.top.createChild("Group") : m.panelG = m.top.createChild("Group")
+    m.esconde = reloj_(4.5, "esconder") : m.tantea = reloj_(0.6, "ensena_") : m.repite = reloj_(0.45, "repetir") : m.quitaNota = reloj_(9, "sinNota") : m.quitaNota.repeat = false
+    m.busca = false : m.iba = true : m.desde = 0 : m.espera = -1 : m.enCuadro = -1 : m.perdido = 0 : m.blanco = -1 : m.intento = 0 : m.paso = false : m.directo = "" : m.dir = 0 : m.apretado = 0 : m.pos = 0 : m.dura = 0 : m.meta = invalid : m.zona = "linea" : m.jugando = true : m.visto = 0 : m.ultima = -1 : m.lineas = [] : m.recorre = 0 : m.subs = [] : m.enLinea = "" : m.notaSubs = "Buscando…" : m.audios = [] : m.textos = [] : m.audio = "" : m.texto = "" : m.decidio = false : m.buscados = false : m.panel = "" : m.controles = true : m.guardo = CreateObject("roTimespan") : m.guardo.mark() : m.cerrado = false : m.jugo = false
+    m.modo = m.v.globalCaptionMode
+    for each c in [["state", "cambioEstado"], ["position", "cambioPosicion"], ["duration", "cambioPosicion"], ["availableAudioTracks", "pistas"], ["availableSubtitleTracks", "pistas"]] : m.v.observeField(c[0], c[1]) : end for
+end sub
+function reloj_(s as float, f as string) as object
+    t = m.top.createChild("Timer") : t.duration = s : t.observeField("fire", f) : return t
+end function
+sub empieza()
+    c = m.top.config : m.t = c.titulo : m.e = c.episodio : m.ver = c.version : m.video = m.e = invalid ? m.t.id : m.e.id : m.cuenta = m.global.cuenta : m.vista = m.cuenta.vista
+    a = m.cuenta.avances : p = a = invalid ? invalid : a.videos[m.video] : m.pos = p <> invalid and p.p > 61 and p.p / p.d < 0.93 ? mayor(0, p.p - 5) : 0
+    m.serie.text = m.e = invalid ? "" : m.t.nombre + ", " + clave_(m.e) : m.nombre.text = m.e = invalid ? m.t.nombre : m.e.nombre : m.sigue = invalid
+    if m.e <> invalid then
+        n = despues(m.t, m.e)
+        if n <> invalid and salio(n) then m.sigue = n
+    end if
+    m.original = m.t.original
+    if m.original = "" then
+        for each g in m.t.generos
+            if g = "Animación" or g = "Anime" then m.original = "ja"
+        end for
+    end if
+    pedir({ f: "formato", url: m.ver.url, archivo: m.ver.archivo }, "llegaFormato") : pedir({ f: "subs", tipo: m.t.tipo, id: m.video, archivo: m.ver.archivo = "" ? m.ver.nombre : m.ver.archivo }, "llegaSubs") : m.saltos = [] : m.oferta = invalid : m.boton = m.top.createChild("Group") : m.boton.visible = false
+    if m.e <> invalid then pedir({ f: "saltos", id: m.video }, "llegaSaltos")
+    botones() : asoma()
+end sub
+' "Saltar intro", "Saltar resumen" y, en los créditos, "Siguiente episodio". Los tiempos los pone la gente (IntroDB)
+sub llegaSaltos(e as object)
+    pedidoDe(e) : r = e.getData()
+    if not fallo(r) and not m.cerrado then m.saltos = r.saltos
+end sub
+function ofrece() as dynamic
+    if m.dura <= 0 or m.busca or m.falla.getChildCount() > 0 then return invalid
+    for i = 0 to m.saltos.count() - 1
+        s = m.saltos[i] : fin = s.a < 0 ? m.dura : menor(s.a, m.dura)
+        if m.pos >= s.de and m.pos < fin - 2 and m.usado <> i then
+            if s.que = "credits" then
+                if s.de <= m.dura / 2 then return invalid
+                if m.sigue <> invalid then return { i: i, a: -1, texto: "Siguiente episodio" }
+                if s.a > 0 and m.dura - s.a > 20 then return { i: i, a: s.a, texto: "Saltar créditos" }
+                return invalid
+            end if
+            if s.a > 0 and s.a < m.dura * 0.6 then return { i: i, a: s.a, texto: s.que = "recap" ? "Saltar resumen" : "Saltar intro" }
+            return invalid
+        end if
+    end for
+    return invalid
+end function
+sub revisaSalto()
+    o = ofrece() : antes = m.oferta
+    if o <> invalid and (antes = invalid or antes.i <> o.i) then
+        m.ofrecio = CreateObject("roTimespan") : m.ofrecio.mark() : vaciar(m.boton) : t = letrero(m.boton, o.texto, 74, 0, 32, "semibold", "0x0B0D14FF") : w = t.boundingRect().width + 114 : vaciar(m.boton)
+        caja(m.boton, "r24", 0, 0, w, 92, "0xFFFFFFFF") : icono(m.boton, "skip_next", 28, 26, 40, "0x0B0D14FF") : t = letrero(m.boton, o.texto, 74, 0, 32, "semibold", "0x0B0D14FF") : t.height = 92 : t.vertAlign = "center" : m.boton.translation = [1824 - w, 900]
+    end if
+    m.oferta = o : m.boton.visible = fresca()
+    if (o = invalid) <> (antes = invalid) then botones()
+end sub
+' Se enseña sola 12 segundos, sin controles; después queda como botón entre los controles
+function fresca() as boolean
+    return m.oferta <> invalid and not m.controles and m.panel = "" and m.ofrecio.totalSeconds() < 12
+end function
+sub salta()
+    o = m.oferta : m.usado = o.i : m.oferta = invalid : m.boton.visible = false : botones()
+    if o.a < 0 then
+        abreEpisodio(m.sigue)
+    else
+        ve(o.a) : m.controles = false : m.zona = "linea" : pinta() : frase_()
+    end if
+end sub
+sub llegaFormato(e as object)
+    pedidoDe(e)
+    if m.cerrado then return
+    r = e.getData() : m.formato = r.formato : m.directo = r.url : abreVideo(m.pos)
+end sub
+sub abreVideo(desde as float)
+    m.blanco = desde > 60 ? desde : -1 : m.intento = 0 : carga(desde)
+end sub
+sub marcaSalto()
+    m.paso = false : m.salto = CreateObject("roTimespan") : m.salto.mark()
+end sub
+sub carga(desde as float)
+    marcaSalto()
+    c = CreateObject("roSGNode", "ContentNode") : c.setFields({ url: m.directo, streamFormat: m.formato, title: m.nombre.text, playStart: Int(desde) }) : a = CreateObject("roHttpAgent") : a.setCertificatesFile("common:/certs/ca-bundle.crt") : a.initClientCertificates() : m.v.setHttpAgent(a) : m.v.content = c : m.v.control = "play"
+end sub
+
+' Estado
+
+sub cambioEstado()
+    s = m.v.state : print "LUNETA estado "; s; " en "; Int(nm(m.v.position))
+    if m.busca and s <> "error" and s <> "finished" then
+        if s = "buffering" then m.paso = true
+        return
+    end if
+    m.gira.visible = (s = "buffering" or s = "none") and m.falla.getChildCount() = 0
+    if s = "buffering" then m.paso = true
+    if s = "playing" then
+        m.jugando = true : m.jugo = true
+    else if s = "paused" then
+        m.jugando = false
+    else if s = "finished" and m.jugo then
+        guarda(true)
+        if m.sigue <> invalid then abreEpisodio(m.sigue) else hacer({ que: "paraVideo" })
+    else if s = "error" then
+        i = m.v.errorCode : problema_(i = -1 or i = -2 ? "Se cortó la conexión con el video." : i = -5 or i = -3 ? "Tu Roku no puede abrir esta versión. Prueba con otra." : "No se pudo abrir este archivo. Prueba con otra versión.")
+    end if
+    pinta()
+end sub
+sub cambioPosicion()
+    if m.v.duration > 0 then m.dura = m.v.duration
+    if m.busca then
+        llegoCuadro() : return
+    end if
+    if m.v.state = "playing" or m.v.state = "paused" then
+        p = m.v.position
+        if m.blanco >= 0 and p > 0 and m.v.state = "playing" then
+            if not llego(p) then return
+        end if
+        if m.v.state = "playing" and p > m.pos and p - m.pos < 3 then m.visto = m.visto + p - m.pos
+        if m.gira.visible and m.v.state = "playing" then m.gira.visible = false
+        m.pos = p : frase_() : revisaSalto()
+        if m.jugando and m.guardo.totalSeconds() >= 15 then guarda(false)
+        if m.controles then pinta()
+    end if
+end sub
+' ¿El salto cayó donde se pidió? Hay archivos con los que el Roku vuelve al principio. Entonces se abre otra vez el video
+' directo en ese punto, y si tampoco se puede, se avisa en vez de perder el lugar sin decir nada
+function llego(p as float) as boolean
+    d = m.blanco
+    ' Antes de que el Roku vuelva a cargar, todavía manda la posición de antes del salto
+    if not m.paso and m.salto <> invalid and m.salto.totalMilliseconds() < 2000 then return false
+    if p >= d - 45 and p <= d + 45 then
+        print "LUNETA salto bien, pedido "; Int(d); " cayo "; Int(p); " intento "; m.intento
+        m.blanco = -1
+        if m.alLlegar = true then
+            m.alLlegar = false : m.v.control = "pause"
+        end if
+        return true
+    end if
+    print "LUNETA salto mal, pedido "; Int(d); " cayo "; Int(p); " intento "; m.intento : m.intento = m.intento + 1
+    if m.intento = 1 then
+        m.gira.visible = true : m.v.control = "stop" : carga(d) : return false
+    else if m.intento = 2 then
+        marcaSalto() : m.v.seek = d : return false
+    end if
+    m.perdido = d : m.blanco = -1 : avisa("Este archivo no deja adelantar en Roku. Prueba con otra versión.") : return true
+end function
+sub guarda(fin as boolean)
+    if m.dura <= 0 or not m.jugo then return
+    if m.busca then m.pos = m.desde ' buscando un minuto no se pierde el lugar
+    ' Si el Roku lo regresó al principio, no se borra el lugar donde ibas
+    if not fin and m.pos < m.perdido then return
+    m.guardo.mark() : w = invalid
+    if m.visto >= 30 then
+        if m.historia = invalid then m.historia = { id: lcase(CreateObject("roDeviceInfo").getRandomUUID()), empezo: haceSegundos(ahora(), Int(m.visto)) }
+        w = { id: m.historia.id, video: m.video, titulo: ligero(m.t), episodio: m.e, empezo: m.historia.empezo, segundos: m.visto }
+    end if
+    ordenar_({ f: "avance", fin: fin or m.cerrado, vista: w, avance: { video: m.video, titulo: ligero(m.t), episodio: m.e, posicion: fin ? m.dura : m.pos, dura: m.dura, archivo: tx(m.ver.clave) } })
+end sub
+sub problema_(s as string)
+    vaciar(m.falla) : r = m.falla.createChild("Rectangle") : r.setFields({ width: 1920, height: 1080, color: "0x000000B0" }) : t = letrero(m.falla, s, 260, 440, 42, "semibold", "0xFFFFFFFF", 1400, 2) : t.horizAlign = "center" : m.pilFalla = pildoras(m.falla, 620, 580) : ponPildoras(m.pilFalla, [{ id: "otra", texto: "Intentar de nuevo" }, { id: "version", texto: "Elegir otra versión" }]) : pintaPildoras(m.pilFalla, true) : m.gira.visible = false : m.ui.visible = false : cierraPanel()
+end sub
+sub avisa(s as string)
+    vaciar(m.nota) : f = caja(m.nota, "r40", 400, 60, 1120, 84, "0x1B1E2BF0") : t = letrero(m.nota, s, 440, 60, 27, "medium", "0xFFFFFFFF", 1040) : t.height = 84 : t.horizAlign = "center" : t.vertAlign = "center" : m.quitaNota.control = "start"
+end sub
+sub sinNota()
+    vaciar(m.nota)
+end sub
+
+' Pistas
+
+sub pistas()
+    l = [] : for each t in li(m.v.availableAudioTracks) : l.push({ id: tx(t.Track), nombre: tx(t.Name), codigo: tx(t.Language) }) : end for
+    s = [] : for each t in li(m.v.availableSubtitleTracks)
+        if instr(1, tx(t.TrackName), "eia608") = 0 or tx(t.Language) <> "" then s.push({ id: tx(t.TrackName), nombre: tx(t.Description), codigo: tx(t.Language) })
+    end for
+    m.crudoA = l : m.crudoT = s : m.audios = ordenar(l, m.original, false) : m.textos = ordenar(s, "", true)
+    if m.audio = "" and l.count() > 0 then
+        m.audio = m.v.currentAudioTrack = invalid or m.v.currentAudioTrack = "" ? l[0].id : m.v.currentAudioTrack : q = mejorAudio(l, m.vista.audio, m.original)
+        if q <> invalid and q <> m.audio then
+            m.audio = q : m.v.audioTrack = q
+        end if
+        m.decidio = false
+    end if
+    if l.count() > 0 and not m.decidio then decide()
+    if m.panel <> "" then armaPanel()
+end sub
+function enEspanol() as boolean
+    for each t in li(m.crudoA)
+        if t.id = m.audio and idioma(t) <> "" then return idioma(t) = "es"
+    end for
+    return m.ver.latino
+end function
+function quiereSubs() as boolean
+    r = CreateObject("roRegistrySection", "luneta") : return not r.exists("sinSubtitulos")
+end function
+sub guardaSubs(on as boolean)
+    r = CreateObject("roRegistrySection", "luneta")
+    if on then r.delete("sinSubtitulos") else r.write("sinSubtitulos", "1")
+    r.flush()
+end sub
+' Si el audio no está en español se ponen solos en español: primero los del archivo; si no, los de OpenSubtitles
+sub decide()
+    m.decidio = true
+    if enEspanol() or not quiereSubs() then
+        apagaPropios() : return
+    end if
+    q = mejorEspanol(m.crudoT, true)
+    if q <> invalid then
+        ponTexto(q)
+    else
+        apagaPropios()
+        if m.buscados then solitos()
+    end if
+end sub
+sub apagaPropios()
+    m.texto = ""
+    if m.v.globalCaptionMode <> "Off" then m.v.globalCaptionMode = "Off"
+end sub
+sub ponTexto(id as string)
+    m.texto = id : m.enLinea = "" : m.lineas = [] : m.v.subtitleTrack = id : m.v.globalCaptionMode = "On" : frase_()
+end sub
+sub llegaSubs(e as object)
+    pedidoDe(e) : r = e.getData()
+    if m.cerrado then return
+    if fallo(r) then
+        m.notaSubs = r.texto
+    else
+        m.subs = r.subs : m.notaSubs = m.subs.count() = 0 ? "No hay en español ni inglés" : ""
+    end if
+    m.buscados = true
+    if m.decidio then solitos()
+    if m.panel = "subs" then armaPanel()
+end sub
+sub solitos()
+    if m.texto <> "" or m.enLinea <> "" or enEspanol() or not quiereSubs() or m.subs.count() = 0 then return
+    pedir({ f: "completo", subs: m.subs, tipo: m.t.tipo }, "llegaCompleto")
+end sub
+sub llegaCompleto(e as object)
+    pedidoDe(e) : r = e.getData()
+    if fallo(r) or m.texto <> "" or m.enLinea <> "" or m.escogio = true then return
+    m.enLinea = r.id : m.lineas = r.lineas : m.recorre = 0 : botones()
+end sub
+sub llegaLineas(e as object)
+    t = pedidoDe(e) : r = e.getData()
+    if t.que.url <> m.quiero then return
+    if fallo(r) then
+        m.notaSubs = r.texto
+    else
+        apagaPropios() : m.lineas = r.lineas : m.enLinea = t.que.url : m.recorre = 0 : m.notaSubs = ""
+    end if
+    botones()
+    if m.panel = "subs" then armaPanel()
+end sub
+sub frase_()
+    s = "" : p = m.pos - m.recorre : a = 0 : b = m.lineas.count()
+    while a < b
+        c = (a + b) \ 2
+        if m.lineas[c].a <= p then a = c + 1 else b = c
+    end while
+    for i = mayor(0, a - 4) to a - 1
+        if m.lineas[i].b > p then s = s + (s = "" ? "" : chr(10)) + m.lineas[i].t
+    end for
+    y = m.controles and m.panel = "" ? 720 : 1010 : k = s + y.toStr() + tamano().toStr()
+    if k = m.fraseAntes then return
+    m.fraseAntes = k : h = 0
+    for i = m.frase.count() - 1 to 0 step -1
+        l = m.frase[i][0]
+        if l.font.size <> tamano() then l.font = fuente(tamano(), "semibold")
+        l.text = s
+        if h = 0 then h = l.boundingRect().height
+        l.translation = [l.translation[0], y - h + m.frase[i][1]]
+        if i = m.frase.count() - 1 then r = l.boundingRect()
+    end for
+    m.fondoFrase.visible = s <> ""
+    if s <> "" then m.fondoFrase.setFields({ translation: [r.x - 24, y - h - 8], width: r.width + 48, height: h + 16 })
+end sub
+function tamano() as integer
+    return m.tam = invalid ? 52 : m.tam
+end function
+
+' Controles
+
+sub botones()
+    l = []
+    if m.oferta <> invalid and m.oferta.a >= 0 then l.push({ id: "saltar", texto: m.oferta.texto, icono: "skip_next" })
+    l.append([{ id: "audio", texto: "Audio", icono: "graphic_eq" }, { id: "subs", texto: "Subtítulos", icono: "subtitles", puesta: m.texto <> "" or m.enLinea <> "" }])
+    if m.t.episodios.count() > 0 then l.push({ id: "episodios", texto: "Episodios", icono: "video_library" })
+    if m.sigue <> invalid then l.push({ id: "siguiente", texto: "Siguiente", icono: "skip_next" })
+    l.push({ id: "inicio", texto: "Desde el inicio", icono: "replay" }) : ponPildoras(m.pil, l) : pinta()
+end sub
+sub pinta()
+    m.ui.visible = m.controles and m.falla.getChildCount() = 0 : en = m.meta = invalid ? m.pos : m.meta : x = 290 : w = 1390 : on = m.zona = "linea" : h = on ? 16 : 10 : f = m.dura > 0 ? menor(1, en / m.dura) : 0
+    m.riel.setFields({ translation: [x, 901 - h / 2], width: w, height: h, color: "0xFFFFFF57" }) : m.lleno.setFields({ translation: [x, 901 - h / 2], width: w * f, height: h, color: "0xFFFFFFFF" }) : m.bola.visible = on : m.bola.translation = [x + w * f - 20, 881] : m.antes.visible = m.meta <> invalid
+    if m.meta <> invalid and m.dura > 0 then m.antes.translation = [x + w * m.pos / m.dura - 12, 889]
+    m.va.text = reloj(en) : m.falta.text = m.dura > 0 ? "-" + reloj(m.dura - en) : "" : m.estado.uri = "pkg:/imagenes/iconos/" + (m.jugando ? "pause" : "play_arrow") + ".png" : m.pausa.visible = not m.jugando and not m.busca : pintaLinea(x + w * f) : pintaPildoras(m.pil, m.zona = "botones" and m.panel = "")
+end sub
+' Enseña los controles y los esconde solos
+sub asoma()
+    m.controles = true : m.boton.visible = false : m.esconde.control = "stop" : m.esconde.control = "start" : pinta() : frase_()
+end sub
+sub esconder()
+    if not m.jugando or m.panel <> "" or m.meta <> invalid or m.falla.getChildCount() > 0 then
+        m.esconde.control = "start" : return
+    end if
+    m.controles = false : m.zona = "linea" : pinta() : frase_()
+end sub
+sub pausa_()
+    if m.v.state = "paused" then
+        m.v.control = "resume" : m.jugando = true
+    else if m.v.state = "playing" or m.v.state = "buffering" then
+        m.v.control = "pause" : m.jugando = false : guarda(false)
+    end if
+    asoma()
+end sub
+' Modo línea de tiempo: la película espera en pausa, encogida dentro del cuadrito. Cada toque suma y, si lo dejas apretado, avanza más rápido.
+' No salta hasta que piques OK; con Atrás se queda donde ibas
+sub brinca(d as integer)
+    if m.dura <= 0 then return
+    paso = m.apretado > 40 ? 120 : m.apretado > 20 ? 60 : m.apretado > 6 ? 30 : 10 : m.meta = menor(m.dura - 1, mayor(0, (m.meta = invalid ? m.pos : m.meta) + d * paso))
+    if not m.busca then entraLinea()
+    m.tapa.visible = m.enCuadro < 0 or abs(m.enCuadro - m.meta) > 6 : m.tantea.control = "stop" : m.tantea.control = "start" : asoma()
+end sub
+sub repetir()
+    if m.dir = 0 then return
+    m.apretado = m.apretado + 1 : m.repite.duration = 0.13 : m.repite.control = "start" : brinca(m.dir)
+end sub
+' Un salto en pausa se queda en pausa: primero se le pide seguir
+sub anda_()
+    if m.v.state = "paused" then m.v.control = "resume"
+end sub
+sub entraLinea()
+    m.busca = true : m.iba = m.jugando : m.desde = m.pos : m.espera = -1 : m.enCuadro = -1 : m.blanco = -1 : u = m.e <> invalid and tx(m.e.foto) <> "" ? m.e.foto : m.t.fondo
+    if m.telon.uri = "" then
+        m.telon.uri = foto(m.t.fondo, "w1280") : m.tapaFoto.uri = foto(u, talla("ancho"))
+    end if
+    if m.v.state = "playing" or m.v.state = "buffering" then m.v.control = "pause"
+    m.v.mute = true : m.gira.visible = false : m.telon.visible = true : m.sombra.visible = false : m.cuadro.visible = true : m.ayuda.visible = true : m.pil.g.visible = false : m.serie.visible = false : m.nombre.visible = false : m.frases.visible = false
+end sub
+' El cuadrito va siguiendo a la bolita, y el video adentro de él
+sub pintaLinea(x as float)
+    if not m.busca then return
+    y = 552 : a = Int(menor(1920 - 96 - 480, mayor(96, x - 240)) / 3) * 3 : m.cuadro.translation = [a, y] : m.cuadroVa.text = reloj(m.meta = invalid ? m.pos : m.meta) : m.v.setFields({ translation: [a, y], width: 480, height: 270 })
+end sub
+' Al detenerte un momento, el video se va a ese minuto para enseñártelo
+sub ensena_()
+    if not m.busca or m.meta = invalid then return
+    if m.dir <> 0 then
+        m.tantea.control = "start" : return
+    end if
+    if m.enCuadro >= 0 and abs(m.enCuadro - m.meta) <= 6 then return
+    ' Con un archivo que no deja adelantar solo se enseña el minuto
+    if m.perdido > 0 then
+        m.tapaDice.text = "" : return
+    end if
+    m.espera = menor(m.meta, m.dura - 12) : m.enCuadro = -1 : anda_() : marcaSalto() : m.v.seek = m.espera
+end sub
+sub llegoCuadro()
+    if m.espera < 0 or m.v.state <> "playing" then return
+    p = m.v.position
+    if not m.paso and m.salto.totalMilliseconds() < 1500 then return
+    if abs(p - m.espera) > 45 then
+        if m.salto.totalMilliseconds() > 9000 then
+            m.espera = -1 : m.tapaDice.text = "" : m.v.control = "pause"
+        end if
+        return
+    end if
+    m.enCuadro = m.espera : m.espera = -1 : m.v.control = "pause"
+    if m.meta <> invalid and abs(m.enCuadro - m.meta) <= 6 then m.tapa.visible = false
+end sub
+sub saleLinea()
+    m.busca = false : m.tantea.control = "stop" : m.meta = invalid : m.v.setFields({ translation: [0, 0], width: 1920, height: 1080, mute: false }) : m.telon.visible = false : m.sombra.visible = true : m.cuadro.visible = false : m.ayuda.visible = false : m.pil.g.visible = true : m.serie.visible = true : m.nombre.visible = true : m.frases.visible = true
+end sub
+' OK: desde aquí. Si el cuadrito ya está en ese minuto, sigue sin esperar
+sub acepta()
+    d = m.meta : ya = m.enCuadro >= 0 and abs(m.enCuadro - d) <= 6 and m.v.state = "paused" : saleLinea()
+    if ya then
+        m.pos = d : m.jugando = true : m.v.control = "resume" : asoma()
+    else
+        ve(d)
+    end if
+end sub
+' Atrás: se queda donde ibas
+sub cancela()
+    movido = m.enCuadro >= 0 or m.espera >= 0 : d = m.desde : iba = m.iba : saleLinea() : m.pos = d
+    if movido then
+        ve(d) : m.alLlegar = not iba
+    else if iba then
+        m.jugando = true : m.v.control = "resume" : asoma()
+    else
+        asoma()
+    end if
+end sub
+sub ve(s as float)
+    m.alLlegar = false : m.meta = invalid : m.pos = s : m.blanco = s : m.intento = 0 : anda_() : marcaSalto() : m.v.seek = s : m.jugando = true : asoma()
+end sub
+sub abreEpisodio(e as object)
+    cierraPanel() : m.v.control = "pause" : m.gira.visible = true : m.pendienteE = e : pedir({ f: "versiones", tipo: "series", id: e.id }, "llegaOtro")
+end sub
+sub llegaOtro(e as object)
+    t = pedidoDe(e) : r = e.getData()
+    if m.cerrado then return
+    if fallo(r) then
+        problema_(r.texto) : return
+    end if
+    i = -1
+    for j = 0 to r.versiones.count() - 1
+        if i < 0 and r.versiones[j].nombre = m.ver.nombre and r.versiones[j].duda <> true then i = j
+    end for
+    if i < 0 then i = mejorVersion(r.versiones, m.vista.audio)
+    if i < 0 then problema_("Todavía no hay versiones de " + clave_(m.pendienteE) + ".") else hacer({ que: "reproducir", titulo: m.t, episodio: m.pendienteE, version: r.versiones[i] })
+end sub
+
+' Listas de la derecha
+
+sub abrePanel(k as string)
+    m.panel = k : armaPanel() : m.lista.setFocus(true) : pinta() : frase_()
+end sub
+sub armaPanel()
+    l = [] : i = 0 : t = "Audio"
+    if m.panel = "audio" then
+        for each a in m.audios : l.push({ f: "audio", id: a.id, t: a.nombre, puesta: a.id = m.audio }) : end for
+        if l.count() = 0 then l.push({ f: "", t: "Una sola pista", puesta: true })
+    else if m.panel = "subs" then
+        t = "Subtítulos" : l.push({ f: "sin", t: "Desactivados", puesta: m.texto = "" and m.enLinea = "" })
+        for each a in m.textos : l.push({ f: "texto", id: a.id, t: a.nombre, puesta: a.id = m.texto }) : end for
+        l.push({ cabeza: true, t: "OpenSubtitles", v: m.notaSubs }) : n = {}
+        for each s in m.subs
+            n[s.nombre] = n[s.nombre] = invalid ? 1 : n[s.nombre] + 1 : l.push({ f: "linea", id: s.id, t: s.nombre + (n[s.nombre] > 1 ? " " + n[s.nombre].toStr() : ""), puesta: s.id = m.enLinea })
+        end for
+        if m.enLinea <> "" then
+            d = Int(abs(m.recorre) * 10 + 0.5) : l.push({ cabeza: true, t: "Sincronía", v: m.recorre = 0 ? "A tiempo" : (m.recorre > 0 ? "+" : "-") + (d \ 10).toStr() + "." + (d mod 10).toStr() + " s" }) : l.push({ f: "recorre", d: -0.5, t: "Adelantar medio segundo" }) : l.push({ f: "recorre", d: 0.5, t: "Atrasar medio segundo" }) : l.push({ cabeza: true, t: "Tamaño" })
+            for each x in [["Chico", 42], ["Normal", 52], ["Grande", 64]] : l.push({ f: "tam", d: x[1], t: x[0], puesta: tamano() = x[1] }) : end for
+        end if
+    else
+        t = "Temporada " + (m.e = invalid ? "1" : m.e.temporada.toStr())
+        for each x in enTemporada(m.t, m.e = invalid ? 1 : m.e.temporada)
+            if salio(x) then l.push({ f: "episodio", e: x, t: x.numero.toStr() + ". " + x.nombre, puesta: m.e <> invalid and x.id = m.e.id })
+        end for
+    end if
+    for j = 0 to l.count() - 1
+        if l[j].puesta = true and i = 0 then i = j
+    end for
+    if m.lista = invalid then
+        r = m.panelG.createChild("Rectangle") : r.setFields({ width: 1920, height: 1080, color: "0x00000059" }) : m.fondoP = caja(m.panelG, "r48", 1204, 100, 660, 800, "0x1B1E2BF5") : m.tituloP = letrero(m.panelG, "", 1256, 128, 28, "semibold", SUAVE()) : m.lista = m.panelG.createChild("Lista") : m.lista.ancho = 604 : m.lista.observeField("elegida", "escoge")
+    else
+        i = menor(m.lista.indice, l.count() - 1)
+    end if
+    m.tituloP.text = t : m.lista.lineas = l : m.lista.indice = i : h = menor(820, m.lista.total) : m.lista.alto = h : m.lista.lineas = l : m.lista.indice = i : y = (1080 - h - 110) / 2 : m.fondoP.translation = [1204, y] : m.fondoP.height = h + 110 : m.tituloP.translation = [1256, y + 28] : m.lista.translation = [1232, y + 78]
+end sub
+sub cierraPanel()
+    if m.panel = "" then return
+    m.panel = "" : vaciar(m.panelG) : m.lista = invalid : aquiFoco() : asoma()
+end sub
+sub escoge(e as object)
+    l = e.getData()
+    if l.f = "audio" then
+        m.audio = l.id : m.v.audioTrack = l.id
+    else if l.f = "sin" then
+        m.escogio = true : m.quiero = "" : apagaPropios() : m.enLinea = "" : m.lineas = [] : guardaSubs(false) : frase_()
+    else if l.f = "texto" then
+        m.escogio = true : m.quiero = "" : ponTexto(l.id) : guardaSubs(true)
+    else if l.f = "linea" then
+        m.escogio = true : m.quiero = l.id : m.notaSubs = "Cargando…" : guardaSubs(true) : pedir({ f: "lineas", url: l.id }, "llegaLineas")
+    else if l.f = "recorre" then
+        m.recorre = menor(60, mayor(-60, m.recorre + l.d)) : frase_()
+    else if l.f = "tam" then
+        m.tam = l.d : frase_()
+    else if l.f = "episodio" then
+        if not l.puesta then abreEpisodio(l.e) else cierraPanel()
+        return
+    end if
+    botones() : armaPanel()
+end sub
+
+function tomaFoco() as boolean
+    aquiFoco() : return true
+end function
+function cierra() as boolean
+    if m.cerrado then return true
+    m.cerrado = true
+    if m.v.state <> "finished" then guarda(false)
+    m.v.control = "stop"
+    if m.modo <> invalid and m.v.globalCaptionMode <> m.modo then m.v.globalCaptionMode = m.modo ' los subtítulos del Roku quedan como estaban
+    return true
+end function
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then
+        if m.dir <> 0 then
+            m.dir = 0 : m.apretado = 0 : m.repite.control = "stop"
+        end if
+        return true
+    end if
+    if m.falla.getChildCount() > 0 then
+        r = teclaPildoras(m.pilFalla, k)
+        if r = "otra" then
+            vaciar(m.falla) : m.gira.visible = true : m.directo = m.ver.url : abreVideo(m.pos) : asoma()
+        else if r = "version" or k = "back" then
+            hacer({ que: "paraVideo", escoge: r = "version" })
+        end if
+        return true
+    end if
+    if m.panel <> "" then
+        if k = "back" or k = "left" then cierraPanel()
+        return true
+    end if
+    if m.busca then
+        if k = "OK" or k = "play" then
+            acepta() : return true
+        else if k = "back" then
+            cancela() : return true
+        else if k <> "left" and k <> "right" and k <> "fastforward" and k <> "rewind" then
+            return true
+        end if
+    end if
+    if k = "play" then
+        pausa_() : return true
+    end if
+    if k = "back" then
+        if m.controles and m.jugando then
+            m.controles = false : m.zona = "linea" : m.meta = invalid : pinta() : frase_()
+        else
+            hacer({ que: "paraVideo" })
+        end if
+        return true
+    end if
+    if k = "options" then
+        asoma() : m.zona = "botones" : m.pil.i = 1 : abrePanel("subs") : return true
+    end if
+    if k = "replay" then
+        ve(mayor(0, m.pos - 10)) : return true
+    end if
+    if k = "fastforward" or k = "rewind" or ((m.zona = "linea" or not m.controles) and (k = "left" or k = "right")) then
+        m.zona = "linea" : m.dir = k = "fastforward" or k = "right" ? 1 : -1 : m.apretado = 0 : m.repite.duration = 0.45 : m.repite.control = "start" : brinca(m.dir) : return true
+    end if
+    if k = "OK" and fresca() then
+        salta() : return true
+    end if
+    if (m.zona = "linea" or not m.controles) and k = "OK" then
+        if m.salto = invalid or m.salto.totalMilliseconds() > 600 then pausa_()
+        return true
+    end if
+    if not m.controles then
+        asoma() : return true
+    end if
+    asoma()
+    if k = "down" and m.zona = "linea" then
+        m.zona = "botones" : pinta()
+    else if k = "up" and m.zona = "botones" then
+        m.zona = "linea" : pinta()
+    else if m.zona = "botones" then
+        r = teclaPildoras(m.pil, k)
+        if r = "inicio" then
+            m.perdido = 0 : ve(0)
+        else if r = "saltar" then
+            salta()
+        else if r = "siguiente" then
+            abreEpisodio(m.sigue)
+        else if r <> "" and r <> "movio" then
+            abrePanel(r)
+        end if
+    end if
+    return true
+end function

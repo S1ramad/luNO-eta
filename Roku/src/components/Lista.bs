@@ -1,0 +1,71 @@
+' Cada línea: { id, t, v, puesta, cabeza, chica, mal, icono }. chica: letra pequeña debajo; mal: en rojo
+sub init()
+    m.top.focusable = true : m.g = m.top.createChild("Group") : m.n = [] : m.top.observeField("focusedChild", "pinta")
+end sub
+sub arma()
+    vaciar(m.g) : m.n = [] : m.hecho = false : y = 0 : w = m.top.ancho : h = m.top.paso : m.top.clippingRect = [-20, -10, w + 40, m.top.alto + 20]
+    for each l in m.top.lineas
+        g = m.g.createChild("Group") : g.translation = [0, y]
+        if l.cabeza = true then
+            t = letrero(g, l.t, 24, 24, 25, "semibold", SUAVE(), w - 48) : v = letrero(g, tx(l.v), 24, 24, 23, "regular", SUAVE(), w - 48) : v.horizAlign = "right" : m.n.push({ y: y, f: invalid, l: l }) : y = y + 68
+        else
+            alto = m.top.barras ? h - 18 : h : f = caja(g, "r24", 0, 0, w, alto, "0xFFFFFF00") : t = letrero(g, l.t, m.top.barras ? 40 : 24, 0, 29, "semibold", "0xFFFFFFFF", tx(l.v) <> "" ? 0 : w - (l.puesta = true ? 100 : 48)) : t.height = alto : t.vertAlign = "center" : v = invalid : ic = invalid
+            c = invalid
+            if tx(l.icono) <> "" then
+                ic = icono(g, l.icono, 32, alto / 2 - 21, 42) : t.translation = [94, 0]
+            end if
+            if tx(l.chica) <> "" then
+                t.height = alto * 0.58 : t.translation = [t.translation[0], 6] : c = letrero(g, l.chica, t.translation[0], alto * 0.56, 22, "regular", SUAVE(), w - t.translation[0] - (tx(l.v) = "" ? 40 : 210))
+            end if
+            if tx(l.v) <> "" then
+                t.width = Int(t.boundingRect().width) + 4 : t.width = menor(t.width, w * 0.6)
+                v = letrero(g, tx(l.v), t.width + 80, 0, 27, "regular", SUAVE(), w - t.width - 120) : v.height = alto : v.vertAlign = "center" : v.horizAlign = "right"
+            end if
+            if l.puesta = true then ic = icono(g, "check", w - 62, alto / 2 - 19, 38)
+            if l.centro = true then t.horizAlign = "center"
+            m.n.push({ y: y, f: f, t: t, v: v, ic: ic, c: c, l: l }) : y = y + h
+        end if
+    end for
+    m.top.total = y
+    if m.top.indice >= m.n.count() or (m.n.count() > 0 and m.n[m.top.indice].f = invalid) then mueve(1, 0) else pinta()
+end sub
+sub pinta()
+    on = m.top.hasFocus() : i = m.top.indice
+    if m.hecho <> true or on <> m.antesOn then
+        for j = 0 to m.n.count() - 1 : renglon(j, on and j = i) : end for
+    else if m.antesI <> i then
+        if m.antesI < m.n.count() then renglon(m.antesI, false)
+        if i < m.n.count() then renglon(i, on)
+    end if
+    m.hecho = true : m.antesOn = on : m.antesI = i
+    if m.n.count() > i then
+        y = m.n[i].y - (m.top.alto - m.top.paso) / 2 : y = menor(y, m.top.total - m.top.alto) : m.g.translation = [0, -mayor(0, y)]
+    end if
+end sub
+sub renglon(i as integer, yo as boolean)
+    n = m.n[i]
+    if n.f = invalid then return
+    n.f.blendColor = yo ? "0xFFFFFFFF" : m.top.barras ? "0xFFFFFF14" : "0xFFFFFF00" : n.t.color = yo ? TINTA() : "0xFFFFFFFF"
+    if n.v <> invalid then n.v.color = yo ? "0x0B0D14B0" : SUAVE()
+    if n.c <> invalid then n.c.color = n.l.mal = true ? (yo ? "0xB3261EFF" : "0xFF8F88FF") : yo ? "0x0B0D14B0" : SUAVE()
+    if n.ic <> invalid then n.ic.blendColor = yo ? TINTA() : "0xFFFFFFFF"
+end sub
+function mueve(d as integer, desde as integer) as boolean
+    i = desde
+    while i >= 0 and i < m.n.count()
+        if m.n[i].f <> invalid then
+            m.top.indice = i : return true
+        end if
+        i = i + d
+    end while
+    return false
+end function
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return false
+    if k = "down" then return mueve(1, m.top.indice + 1)
+    if k = "up" then return mueve(-1, m.top.indice - 1)
+    if k = "OK" and m.n.count() > m.top.indice then
+        m.top.elegida = m.n[m.top.indice].l : return true
+    end if
+    return false
+end function

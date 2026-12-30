@@ -1,0 +1,109 @@
+' Lo que se ve de cada renglón: póster, episodio, género, actor, versión o temporada.
+' El Roku crea y recicla muchas de estas mientras te mueves: van con lo mínimo y lo demás se pone solo si hace falta.
+' El marco de lo escogido lo dibuja la propia lista (focusBitmapUri), así no se corre código en cada paso.
+sub init()
+    m.firma = "" : m.n = {}
+end sub
+' El Roku reúsa tarjetas y a veces primero da el contenido y luego la medida
+sub mide()
+    if m.c <> invalid and m.c.clase + Int(m.top.width).toStr() + "x" + Int(m.top.height).toStr() <> m.firma then pinta()
+end sub
+sub pinta()
+    c = m.top.itemContent
+    if c = invalid then return
+    k = c.clase
+    if m.c = invalid or not m.c.isSameNode(c) then
+        if m.oye = true then m.c.unobserveFieldScoped("puesta")
+        m.c = c : m.oye = k = "poster" or k = "version" or k = "pastilla"
+        if m.oye then c.observeFieldScoped("puesta", "cambioPuesta")
+    end if
+    w = m.top.width : h = m.top.height : firma = k + Int(w).toStr() + "x" + Int(h).toStr()
+    if firma <> m.firma then
+        m.firma = firma : vaciar(m.top) : m.n = {} : arma(k, w, h)
+    end if
+    n = m.n
+    if k = "poster" then
+        u = c.foto : n.foto.uri = u : r = c.rango
+        if u = "" then
+            if n.nombre = invalid then n.nombre = centrado(m.top, 24, 16, w - 32, h, 4)
+            n.nombre.text = c.texto
+        else if n.nombre <> invalid then
+            n.nombre.text = ""
+        end if
+        if r > 0 and n.rango = invalid then
+            n.sombra = imagen(m.top, "pkg:/imagenes/rango.png", 0, 0, 190, 190) : n.rango = letrero(m.top, "", 18, 4, 64, "bold") : m.top.removeChild(n.esquina) : m.top.appendChild(n.esquina)
+        end if
+        if n.rango <> invalid then
+            n.sombra.visible = r > 0 : n.rango.text = r > 0 ? r.toStr() : ""
+        end if
+        cambioPuesta()
+    else if k = "ancho" then
+        n.foto.uri = c.foto : n.nombre.text = c.texto : n.nota.text = c.nota : a = c.avance
+        if h > 340 then n.mas.text = c.mas
+        n.barra.visible = a >= 0 : n.lleva.visible = a >= 0 : n.lleva.width = mayor(8, 390 * a) : m.top.opacity = c.apagada ? 0.5 : 1
+    else if k = "genero" then
+        n.foto.uri = c.foto : n.nombre.text = c.texto
+    else if k = "persona" then
+        n.foto.uri = c.foto : n.nombre.text = c.texto : n.nota.text = c.nota
+    else if k = "cara" then
+        u = c.foto : n.foto.uri = u : n.nombre.text = c.texto : n.nota.text = c.nota : s = ""
+        if u = "" then
+            for each p in c.texto.split(" ")
+                if len(s) < 2 then s = s + left(p, 1)
+            end for
+        end if
+        n.iniciales.text = s
+    else
+        n.nombre.text = c.texto
+        if n.nota <> invalid then n.nota.text = c.nota
+        cambioPuesta()
+    end if
+end sub
+sub cambioPuesta()
+    n = m.n : si_ = m.c.puesta : k = m.c.clase
+    if k = "poster" then
+        if si_ and n.velo = invalid then
+            w = m.top.width : h = m.top.height : n.velo = m.top.createChild("Rectangle") : n.velo.setFields({ width: w, height: h, color: "0x00000090" }) : n.corazon = icono(m.top, "favorite", w / 2 - 34, h / 2 - 34, 68, "0xFF6F6BFF") : m.top.removeChild(n.esquina) : m.top.appendChild(n.esquina)
+        end if
+        if n.velo <> invalid then
+            n.velo.visible = si_ : n.corazon.visible = si_
+        end if
+    else if n.fondo <> invalid then
+        n.fondo.blendColor = si_ ? "0xFFFFFF4D" : "0xFFFFFF1F"
+        if n.palomita <> invalid then n.palomita.visible = si_
+    end if
+end sub
+function centrado(g as object, tam as integer, x as float, w as float, h as float, renglones as integer) as object
+    l = letrero(g, "", x, 0, tam, "semibold", "0xFFFFFFFF", w, renglones) : l.height = h : l.horizAlign = "center" : l.vertAlign = "center" : return l
+end function
+' Las esquinas tapan un punto más por lado, para que la foto nunca se asome
+function orilla(g as object, w as float, h as float) as object
+    return caja(g, "esquina", -1.5, -1.5, w + 3, h + 3, "0xFFFFFFFF")
+end function
+function piso(g as object, w as float, h as float) as object
+    r = g.createChild("Rectangle") : r.setFields({ width: w, height: h, color: "0x1B1E29FF" }) : return r
+end function
+sub arma(clase as string, w as float, h as float)
+    g = m.top : n = m.n
+    if clase = "poster" then
+        piso(g, w, h) : n.foto = imagen(g, "", 0, 0, w, h, "", "scaleToZoom") : n.esquina = orilla(g, w, h)
+    else if clase = "mas" then
+        n.fondo = caja(g, "r24", 0, 0, w, h, "0xFFFFFF1F") : n.nombre = centrado(g, 30, 16, w - 32, h, 3)
+    else if clase = "ancho" then
+        piso(g, w, h) : n.foto = imagen(g, "", 0, 0, 426, 240, "", "scaleToZoom") : n.barra = g.createChild("Rectangle") : n.barra.setFields({ translation: [18, 216], width: 390, height: 9, color: "0xFFFFFF66" }) : n.lleva = g.createChild("Rectangle") : n.lleva.setFields({ translation: [18, 216], width: 8, height: 9, color: "0xFFFFFFFF" })
+        n.nombre = letrero(g, "", 18, 253, 25, "semibold", "0xFFFFFFFF", 390) : n.nota = letrero(g, "", 18, 286, 22, "regular", SUAVE(), 390)
+        if h > 340 then n.mas = letrero(g, "", 18, 318, 20, "regular", SUAVE(), 390, 2)
+        orilla(g, w, h)
+    else if clase = "genero" then
+        piso(g, w, h) : n.foto = imagen(g, "", 0, 0, w, h, "", "scaleToZoom") : imagen(g, "pkg:/imagenes/tarjeta.png", 0, 0, w, h) : n.nombre = letrero(g, "", 22, 0, 30, "semibold", "0xFFFFFFFF", w - 40, 2) : n.nombre.height = h - 22 : n.nombre.vertAlign = "bottom" : orilla(g, w, h)
+    else if clase = "persona" then
+        piso(g, w, h) : n.foto = imagen(g, "", 0, 0, w, h, "", "scaleToZoom") : imagen(g, "pkg:/imagenes/tarjeta.png", 0, 0, w, h) : n.nombre = letrero(g, "", 18, 0, 27, "semibold", "0xFFFFFFFF", w - 30, 2) : n.nombre.height = h - 46 : n.nombre.vertAlign = "bottom" : n.nota = letrero(g, "", 18, h - 42, 22, "regular", "0xFFFFFFCC", w - 30) : orilla(g, w, h)
+    else if clase = "cara" then
+        r = g.createChild("Rectangle") : r.setFields({ translation: [9, 12], width: 177, height: 177, color: "0x593670FF" }) : n.iniciales = centrado(g, 52, 9, 177, 201, 1) : n.foto = imagen(g, "", 9, 12, 177, 177, "", "scaleToZoom") : imagen(g, "pkg:/imagenes/hoyo.png", 7.5, 10.5, 180, 180)
+        n.nombre = letrero(g, "", 6, 201, 23, "semibold", "0xFFFFFFFF", 183, 2) : n.nombre.horizAlign = "center" : n.nota = letrero(g, "", 6, 258, 21, "regular", SUAVE(), 183) : n.nota.horizAlign = "center"
+    else if clase = "version" then
+        n.fondo = caja(g, "r24", 0, 0, w, h, "0xFFFFFF1F") : n.nombre = letrero(g, "", 26, 16, 26, "semibold", "0xFFFFFFFF", w - 90) : n.nota = letrero(g, "", 26, 54, 23, "regular", SUAVE(), w - 90) : n.palomita = icono(g, "check_circle", w - 60, h / 2 - 18, 36)
+    else
+        n.fondo = caja(g, "r24", 0, 0, w, h, "0xFFFFFF1F") : n.nombre = centrado(g, 28, 0, w, h, 1)
+    end if
+end sub

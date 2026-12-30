@@ -1,0 +1,121 @@
+' Código QR versión 6 con corrección M: alcanza para 106 letras, justo lo que mide el link de entrada. Regresa los renglones de cuadros negros: [x, y, largo].
+function qr(texto as string) as object
+    n = 41 : t = [] : fijo = []
+    for i = 0 to n * n - 1
+        t.push(0) : fijo.push(false)
+    end for
+    q = { n: n, t: t, fijo: fijo }
+    for each p in [[0, 0], [34, 0], [0, 34]]
+        for y = -1 to 7
+            for x = -1 to 7
+                d = mayor(abs(x - 3), abs(y - 3)) : punto(q, p[0] + x, p[1] + y, d <> 2 and d < 4)
+            end for
+        end for
+    end for
+    for y = -2 to 2
+        for x = -2 to 2 : punto(q, 34 + x, 34 + y, mayor(abs(x), abs(y)) <> 1) : end for
+    end for
+    for i = 8 to 32
+        punto(q, i, 6, i mod 2 = 0) : punto(q, 6, i, i mod 2 = 0)
+    end for
+    ' Formato: corrección M con la máscara 0, "101010000010010"
+    f = "101010000010010"
+    for i = 0 to 14
+        on = mid(f, i + 1, 1) = "1"
+        if i < 6 then
+            punto(q, i, 8, on)
+        else if i = 6 then
+            punto(q, 7, 8, on)
+        else if i = 7 then
+            punto(q, 8, 8, on)
+        else if i = 8 then
+            punto(q, 8, 7, on)
+        else
+            punto(q, 8, 14 - i, on)
+        end if
+        if i < 7 then punto(q, 8, n - 1 - i, on) else punto(q, n - 15 + i, 8, on)
+    end for
+    punto(q, 8, n - 8, true)
+    ' Los datos: modo de bytes, largo, texto y relleno; 4 bloques de 27 con 16 de corrección
+    b = CreateObject("roByteArray") : b.fromAsciiString(texto) : bits = [0, 1, 0, 0]
+    numero(bits, b.count(), 8)
+    for each x in b : numero(bits, x, 8) : end for
+    for i = 1 to 4
+        if bits.count() < 864 then bits.push(0)
+    end for
+    while bits.count() mod 8 <> 0 : bits.push(0) : end while
+    d = []
+    for i = 0 to bits.count() - 1 step 8
+        v = 0 : for j = 0 to 7 : v = v * 2 + bits[i + j] : end for
+        d.push(v)
+    end for
+    r = 0
+    while d.count() < 108
+        d.push(r mod 2 = 0 ? 236 : 17) : r = r + 1
+    end while
+    ex = [] : lg = [] : v = 1 : for i = 0 to 255 : lg.push(0) : end for
+    for i = 0 to 254
+        ex.push(v) : lg[v] = i : v = v * 2
+        if v > 255 then v = oo(v, 285)
+    end for
+    g = [1]
+    for i = 0 to 15
+        g2 = [] : for j = 0 to g.count() : g2.push(0) : end for
+        for j = 0 to g.count() - 1
+            g2[j] = oo(g2[j], g[j]) : g2[j + 1] = oo(g2[j + 1], ex[(lg[g[j]] + i) mod 255])
+        end for
+        g = g2
+    end for
+    ec = []
+    for k = 0 to 3
+        m_ = [] : for i = 0 to 26 : m_.push(d[k * 27 + i]) : end for
+        for i = 0 to 15 : m_.push(0) : end for
+        for i = 0 to 26
+            c = m_[i]
+            if c <> 0 then
+                for j = 0 to 16 : m_[i + j] = oo(m_[i + j], ex[(lg[g[j]] + lg[c]) mod 255]) : end for
+            end if
+        end for
+        e = [] : for i = 27 to 42 : e.push(m_[i]) : end for
+        ec.push(e)
+    end for
+    s = [] : for i = 0 to 26 : for k = 0 to 3 : numero(s, d[k * 27 + i], 8) : end for : end for
+    for i = 0 to 15 : for k = 0 to 3 : numero(s, ec[k][i], 8) : end for : end for
+    i = 0 : sube = true : x = n - 1
+    while x > 0
+        if x = 6 then x = 5
+        for z = 0 to n - 1
+            y = sube ? n - 1 - z : z
+            for each a in [x, x - 1]
+                if not fijo[y * n + a] then
+                    v = i < s.count() ? s[i] : 0 : i = i + 1
+                    if (a + y) mod 2 = 0 then v = 1 - v
+                    t[y * n + a] = v
+                end if
+            end for
+        end for
+        sube = not sube : x = x - 2
+    end while
+    o = []
+    for y = 0 to n - 1
+        x = 0
+        while x < n
+            l = 0
+            while x + l < n and t[y * n + x + l] = 1 : l = l + 1 : end while
+            if l > 0 then o.push([x, y, l])
+            x = x + l + 1
+        end while
+    end for
+    return o
+end function
+sub punto(q as object, x as integer, y as integer, on as boolean)
+    if x < 0 or y < 0 or x >= q.n or y >= q.n then return
+    q.t[y * q.n + x] = on ? 1 : 0 : q.fijo[y * q.n + x] = true
+end sub
+sub numero(l as object, v as integer, n as integer)
+    p = [128, 64, 32, 16, 8, 4, 2, 1]
+    for i = 8 - n to 7 : l.push((v and p[i]) > 0 ? 1 : 0) : end for
+end sub
+function oo(a as integer, b as integer) as integer
+    return (a or b) - (a and b)
+end function

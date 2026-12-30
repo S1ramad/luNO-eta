@@ -1,0 +1,373 @@
+' Inicio, una plataforma, un género o un actor: cabeza y filas de títulos.
+sub init()
+    m.top.focusable = true : m.i = 0 : m.titulos = [] : m.defs = [] : m.sig = 0 : m.andan = 0 : m.salieron = {} : m.pool = {} : m.boton = 0 : m.enBolitas = false : m.fichas = {}
+end sub
+sub empieza()
+    m.c = m.top.config : k = m.c.clase : m.portada = k = "inicio" or k = "plataforma" : m.tope = 96
+    hazFilas(m.portada ? 849 : k = "genero" ? 351 : 459)
+    if m.portada then
+        armaPortada()
+        if k = "plataforma" then pedir({ f: "portada", id: k = "plataforma" ? m.c.estante.listas[m.c.estante.listas.count() - 1].id : invalid, clase: k = "plataforma" ? m.c.estante.listas[m.c.estante.listas.count() - 1].clase : "Todo" }, "llegaPortada")
+        m.cuenta = m.global.cuenta : m.cuenta.observeFieldScoped("vista", "cambioVista") : m.cuenta.observeFieldScoped("paraTi", "cambioParaTi") : cambioVista()
+    end if
+    if k = "inicio" then
+        p = m.cuenta.paraTi
+        m.tarde = m.top.createChild("Timer") : m.tarde.duration = 6 : m.tarde.observeField("fire", "portadaGeneral")
+        if p <> invalid then cambioParaTi() else m.tarde.control = "start"
+    else if k = "plataforma" then
+        e = m.c.estante
+        if e.codigo <> "" then
+            for each t in [["movie", "Top 10 películas en "], ["series", "Top 10 series en "]] : m.defs.push({ nombre: t[1] + e.nombre + " hoy", lista: lista(t[0], "en", e.codigo), top: true }) : end for
+        end if
+        for each l in e.listas : m.defs.push({ nombre: l.nombre, lista: l.id, clase: l.clase }) : end for
+        if e.codigo <> "" then
+            l = [] : p = m.cuenta.paraTi
+            for each t in [["movie", "nuevo", "Novedades en películas"], ["series", "nuevo", "Novedades en series"], ["movie", "crit", "Películas aclamadas por la crítica"], ["series", "crit", "Series aclamadas por la crítica"]] : l.push({ nombre: t[2], lista: lista(t[0], t[1], "todo", e.codigo) }) : end for
+            i = 0
+            for each r in categorias(p = invalid ? [] : p.gusto, hoy(), e.codigo)
+                mete(l, menor(i * 2, l.count()), r) : i = i + 1
+            end for
+            for each r in l
+                r.minimo = 5 : r.unica = true : m.defs.push(r)
+            end for
+            if m.cuenta.senales <> invalid and m.cuenta.senales.s.count() > 0 then pedir({ f: "parati", plataforma: e.codigo, senales: m.cuenta.senales }, "llegaMio")
+        end if
+        numera(10) : avanza()
+        if e.codigo = "" then
+            u = e.listas[e.listas.count() - 1] : pedir({ f: "mezcla", id: u.id, clase: u.clase }, "llegaMezcla")
+        end if
+    else if k = "genero" then
+        g = m.c.g : m.arte = imagen(m.cabeza, duotono(g, tx(m.c.fondo), "w1280"), 0, -200, 1920, 1080, "", "scaleToZoom")
+        r = m.cabeza.createChild("Rectangle") : r.setFields({ translation: [0, 340], width: 1920, height: 900, color: TINTA() }) : imagen(m.cabeza, "pkg:/imagenes/abajo.png", 0, 150, 1920, 191) : t = letrero(m.cabeza, g[1], 0, 110, 88, "bold", "0xFFFFFFFF", 1920) : t.horizAlign = "center"
+        if tx(m.c.fondo) = "" then m.arte.visible = false
+        for each r in filasDeGenero(g) : m.defs.push(r) : end for
+        numera(10) : m.tope = 351 : m.alEntrar = true : avanza()
+    else if k = "actor" then
+        p = m.c.persona : imagen(m.cabeza, "pkg:/imagenes/avatar/circulo.png", 112, 60, 320, 320, "0x593670FF") : m.cara = imagen(m.cabeza, foto(p.foto, talla("cara")), 112, 60, 320, 320, "", "scaleToZoom") : imagen(m.cabeza, "pkg:/imagenes/hoyo.png", 112, 60, 320, 320)
+        letrero(m.cabeza, p.nombre, 490, 70, 68, "bold") : m.vida = letrero(m.cabeza, "", 490, 164, 26, "medium", SUAVE()) : m.texto = letrero(m.cabeza, "Buscando…", 490, 212, 26, "regular", "0xFFFFFFDB", 1290, 5)
+        m.tope = 459 : m.alEntrar = true : pedir({ f: "actor", id: p.id }, "llegaActor")
+    end if
+end sub
+sub mete(l as object, i as integer, x as object)
+    l.push(x) : j = l.count() - 1
+    while j > i
+        l[j] = l[j - 1] : j = j - 1
+    end while
+    l[i] = x
+end sub
+sub numera(desde as integer)
+    for i = 0 to m.defs.count() - 1 : m.defs[i].orden = desde + i : end for
+end sub
+
+' Las filas se piden de tres en tres, conforme bajas
+sub avanza()
+    f = m.lista.rowItemFocused : ve = m.zona = "lista" and f <> invalid and f.count() = 2 ? f[0] : 0
+    while m.andan < 2 and m.sig < m.defs.count() and m.raiz.getChildCount() + m.andan < ve + 5
+        d = m.defs[m.sig] : m.sig = m.sig + 1
+        if d.generos = true then
+            n = CreateObject("roSGNode", "ContentNode") : a = m.global.arte
+            for each g in GENEROS() : cosa(n, "genero", g[1], a = invalid ? "" : duotono(g, tx(a[g[0]]), "w300"), { g: g }) : end for
+            ponFila(d.orden, "genero", "Buscar por género", n)
+        else if d.titulos <> invalid then
+            n = CreateObject("roSGNode", "ContentNode") : posters(n, d.titulos, false) : ponFila(d.orden, "poster", d.nombre, n)
+        else
+            m.andan = m.andan + 1 : pideFila(d)
+        end if
+    end while
+end sub
+sub pideFila(d as object)
+    pedir({ f: "lista", id: d.lista, clase: d.clase, top: d.top = true, nombre: d.nombre, def: d, fuera: d.unica = true ? m.salieron : invalid }, "llegaLista")
+end sub
+sub llegaMezcla(e as object)
+    t = pedidoDe(e)
+    if fallo(e.getData()) or t.nodo = invalid then return
+    for i = 0 to t.nodo.getChildCount() - 1
+        f = t.nodo.getChild(i) : ponFila(60 + i, "poster", f.title, f)
+    end for
+end sub
+' Lo que ya se enseñó en una fila, para no repetirlo en las siguientes
+sub yaSalio(l as object, cuantos as integer)
+    for i = 0 to menor(cuantos, l.count()) - 1 : m.salieron[l[i]] = true : end for
+end sub
+sub llegaLista(e as object)
+    t = pedidoDe(e) : r = e.getData() : d = t.que.def : m.andan = m.andan - 1
+    if not fallo(r) and r.cuantos >= (d.minimo = invalid ? 1 : d.minimo) then
+        ponFila(d.orden, "poster", d.nombre, t.nodo) : entraSolo()
+        if d.unica = true then yaSalio(r.ids, 8)
+        if m.c.clase = "plataforma" then
+            for each id in r.ids : m.pool[id] = true : end for
+            cambioVista()
+        end if
+    else if fallo(r) and d.otra <> true then
+        d.otra = true : m.andan = m.andan + 1 : pideFila(d) ' una segunda oportunidad
+    end if
+    avanza()
+end sub
+sub entraSolo()
+    if m.alEntrar = true and m.raiz.getChildCount() > 0 and m.top.isInFocusChain() then
+        m.alEntrar = false : aLista()
+    end if
+end sub
+sub llegaMio(e as object)
+    t = pedidoDe(e)
+    if fallo(e.getData()) then return
+    for i = 0 to menor(16, t.nodo.getChildCount()) - 1 : m.salieron[t.nodo.getChild(i).dato.id] = true : end for
+    ponFila(5, "poster", "Para ti", t.nodo)
+end sub
+sub llegaActor(e as object)
+    t = pedidoDe(e) : r = e.getData()
+    if fallo(r) then
+        m.texto.text = r.texto : return
+    end if
+    m.vida.text = r.vida : m.texto.text = r.texto
+    if r.foto <> "" then m.cara.uri = foto(r.foto, talla("cara"))
+    for i = 0 to t.nodo.getChildCount() - 1
+        f = t.nodo.getChild(i) : ponFila(i, "poster", f.title, f)
+    end for
+    entraSolo()
+end sub
+
+' Lo tuyo
+
+sub cambioVista()
+    v = m.cuenta.vista
+    if v = invalid then return
+    n = CreateObject("roSGNode", "ContentNode") : firma = ""
+    for each x in v.seguir
+        aqui = m.c.clase = "inicio"
+        if not aqui then
+            for each p in x.titulo.plataformas
+                if p = m.c.estante.codigo then aqui = true
+            end for
+            if m.pool.doesExist(x.titulo.id) then aqui = true
+        end if
+        if aqui then
+            e = x.episodio : u = e <> invalid and e.foto <> "" ? e.foto : x.titulo.fondo : c = cosa(n, "ancho", x.titulo.nombre, foto(u, talla("ancho")), x.titulo) : c.avance = x.posicion / x.dura
+            c.nota = e = invalid ? "Quedan " + queda(x.posicion, x.dura) : clave_(e) + ", quedan " + queda(x.posicion, x.dura) : firma = firma + x.video + c.nota
+        end if
+    end for
+    if firma <> m.firma then
+        m.firma = firma : ponFila(1, "seguir", "Seguir viendo", n)
+    end if
+    if m.portada then botonesPortada()
+    if m.c.clase = "inicio" and m.masSeries <> v.masSeries then
+        m.masSeries = v.masSeries
+        if m.cuenta.paraTi <> invalid then cambioParaTi()
+    end if
+end sub
+sub cambioParaTi()
+    if m.c.clase <> "inicio" then return
+    p = m.cuenta.paraTi : v = m.cuenta.vista
+    if p = invalid then return
+    if m.titulos.count() = 0 then portadaTuya(p)
+    n = CreateObject("roSGNode", "ContentNode") : posters(n, parte(p.todos, 0, 24), false)
+    for each t in parte(p.todos, 0, 24) : m.salieron[t.id] = true : end for
+    if v.perfil <> invalid then cosa(n, "mas", p.todos.count() > 0 ? "Ajustar gustos" : "Escoger lo que me gusta", "", { gustos: true })
+    ponFila(2, "poster", "Para ti", n)
+    if m.sig > 0 then return ' las demás filas ya están puestas; cambian la próxima vez que abras Inicio
+    for each t in v.masSeries ? ["series", "movie"] : ["movie", "series"] : m.defs.push({ nombre: t = "movie" ? "Top 10 películas en México hoy" : "Top 10 series en México hoy", lista: lista(t, "top"), top: true }) : end for
+    ' Una fila que sale de lo que ves y una general, y así. Las generales cambian de lugar cada día
+    tuyas = [] : algo = p.porque.count() > 0 ? 1 : 0 : i = 0
+    for each b in p.porque : tuyas.push(b) : end for
+    for each r in parte(categorias(p.gusto, hoy()), 0, 10)
+        r.unica = true
+        mete(tuyas, menor(i * 2 + algo, tuyas.count()), r) : i = i + 1
+    end for
+    g = [{ generos: true }]
+    for each q in [["nuevo", "Novedades en películas", "Novedades en series"], ["crit", "Películas aclamadas por la crítica", "Series aclamadas por la crítica"]]
+        for each t in v.masSeries ? ["series", "movie"] : ["movie", "series"] : g.push({ nombre: t = "movie" ? q[1] : q[2], lista: lista(t, q[0]), unica: true }) : end for
+    end for
+    g.push({ nombre: "Películas poco conocidas que valen la pena", lista: lista("movie", "joyas"), unica: true })
+    k = hoy() mod g.count() : h = parte(g, k, 9) : h.append(parte(g, 0, k)) : m.defs.append(alterna(tuyas, h)) : numera(10) : avanza()
+end sub
+
+' La portada: pasa sola cada 10 segundos. Las bolitas se seleccionan y con izquierda y derecha se pasa a mano
+
+sub armaPortada()
+    c = m.cabeza : m.fondoA = imagen(c, "", 0, 0, 1920, 1080, "", "scaleToZoom") : m.fondoB = imagen(c, "", 0, 0, 1920, 1080, "", "scaleToZoom") : m.fondoB.opacity = 0 : m.fondoB.id = "fondoB" : imagen(c, "pkg:/imagenes/velo.png", 0, 0, 1920, 850)
+    r = c.createChild("Rectangle") : r.setFields({ translation: [0, 849], width: 1920, height: 1400, color: TINTA() })
+    m.logo = imagen(c, "", 112, 380, 640, 184) : m.logo.observeField("loadStatus", "logoListo") : m.nombre = letrero(c, "", 112, 440, 76, "bold", "0xFFFFFFFF", 900, 2) : m.datos = letrero(c, "", 112, 500, 26, "semibold", "0xFFFFFFE0") : m.nota = letrero(c, "", 112, 500, 26, "semibold", "0xFFD166FF") : m.sinopsis = letrero(c, "", 112, 548, 26, "regular", "0xFFFFFFE0", 860, 3)
+    m.pil = pildoras(c, 112, 678) : m.bolas = c.createChild("Group") : m.bolas.translation = [960, 800] : m.funde = m.top.createChild("Animation") : m.funde.setFields({ duration: 0.5, easeFunction: "linear" }) : m.funde.observeField("state", "fundio") : f = m.funde.createChild("FloatFieldInterpolator") : f.setFields({ fieldToInterp: "fondoB.opacity", key: [0, 1], keyValue: [0, 1] })
+    m.reloj = m.top.createChild("Timer") : m.reloj.setFields({ duration: 10, repeat: true }) : m.reloj.observeField("fire", "siguiente") : m.problema = letrero(c, "", 112, 420, 32, "regular", SUAVE(), 1040, 2)
+end sub
+' Terminado el cambio, el fondo de atrás se quita para no dibujar dos pantallas completas
+sub fundio()
+    if m.funde.state = "stopped" then m.fondoA.visible = false
+end sub
+' La portada pasa por lo mejor de "Para ti"; sin gustos todavía, por lo más visto. Cada día empieza en otro título
+sub portadaTuya(p as object)
+    o = []
+    for each t in parte(p.todos, 0, 12)
+        if t.fondo <> "" and o.count() < 10 then o.push(t)
+    end for
+    if o.count() < 4 then portadaGeneral() else ponPortada(o)
+end sub
+sub portadaGeneral()
+    if m.titulos.count() = 0 then pedir({ f: "portada" }, "llegaPortada")
+end sub
+sub ponPortada(l as object)
+    if m.tarde <> invalid then m.tarde.control = "stop"
+    k = m.c.clase = "inicio" and l.count() > 0 ? hoy() mod l.count() : 0 : o = parte(l, k, 10) : o.append(parte(l, 0, k))
+    m.sinPortada = false : m.problema.text = "" : m.titulos = o : m.i = 0 : muestra(false)
+    if m.titulos.count() > 1 and m.top.visible then m.reloj.control = "start"
+end sub
+sub llegaPortada(e as object)
+    pedidoDe(e) : r = e.getData()
+    if fallo(r) then
+        m.problema.text = r.texto : m.sinPortada = true : ponPildoras(m.pil, [{ id: "otra", texto: "Intentar de nuevo" }]) : pintaPildoras(m.pil, m.zona = "cabeza") : return
+    end if
+    if m.titulos.count() = 0 then ponPortada(r.titulos)
+end sub
+sub siguiente()
+    if m.zona = "cabeza" and m.top.isInFocusChain() then pasa(1)
+end sub
+sub pasa(d as integer)
+    if m.titulos.count() < 2 then return
+    m.i = (m.i + d + m.titulos.count()) mod m.titulos.count() : m.reloj.control = "stop" : m.reloj.control = "start" : muestra(true)
+end sub
+sub muestra(funde as boolean)
+    if m.titulos.count() = 0 then return
+    t = m.titulos[m.i] : u = foto(t.fondo, "w1280")
+    if funde and m.fondoB.uri <> u then
+        if m.fondoB.uri <> "" then m.fondoA.uri = m.fondoB.uri
+        m.fondoA.visible = true
+        m.funde.control = "stop" : m.fondoB.opacity = 0 : m.fondoB.uri = u : m.funde.control = "start"
+    else
+        m.fondoB.uri = u : m.fondoB.opacity = 1
+    end if
+    pinta() : botonesPortada()
+    if m.fichas[t.id] = invalid then
+        m.fichas[t.id] = t : pedir({ f: "ficha", tipo: t.tipo, id: t.id, breve: true }, "llegaFicha")
+    end if
+end sub
+sub llegaFicha(e as object)
+    pedidoDe(e) : r = e.getData()
+    if fallo(r) then return
+    m.fichas[r.titulo.id] = r.titulo
+    if m.titulos.count() > 0 and m.titulos[m.i].id = r.titulo.id then pinta()
+end sub
+function actual() as object
+    t = m.titulos[m.i] : return m.fichas[t.id] = invalid ? t : m.fichas[t.id]
+end function
+sub pinta()
+    t = actual() : m.nombre.text = t.logo = "" ? t.nombre : "" : m.nombre.translation = [112, len(t.nombre) > 22 ? 300 : 390]
+    if t.logo = "" then m.logo.uri = "" else m.logo.uri = foto(t.logo, talla("logo"))
+    m.datos.text = datos(t) : m.nota.text = t.nota = "" ? "" : "★ " + t.nota : m.nota.translation = [112 + (m.datos.text = "" ? 0 : m.datos.boundingRect().width + 20), 500] : m.sinopsis.text = t.texto : pintaBolas()
+end sub
+sub logoListo()
+    if m.logo.loadStatus = "ready" then acomodaLogo(m.logo, 112, 484, 640, 184)
+    if m.logo.loadStatus = "failed" and m.titulos.count() > 0 then m.nombre.text = actual().nombre
+end sub
+sub botonesPortada()
+    if m.titulos.count() = 0 then return
+    si_ = esGusto(m.titulos[m.i].id) : ponPildoras(m.pil, [{ id: "ver", texto: "Reproducir", icono: "play_arrow", fuerte: true }, { id: "corazon", texto: "", icono: si_ ? "favorite" : "favorite_border", rojo: si_ }, { id: "ficha", texto: "Más información" }]) : pintaPildoras(m.pil, m.zona = "cabeza" and not m.enBolitas and m.top.isInFocusChain())
+end sub
+sub pintaBolas()
+    vaciar(m.bolas) : n = m.titulos.count()
+    if n < 2 then return
+    desde = menor(mayor(0, m.i - 4), mayor(0, n - 8)) : hasta = menor(n, desde + 8) - 1 : w = (hasta - desde) * 30 + 48 : x = -w / 2
+    if m.enBolitas then
+        caja(m.bolas, "r24", x - 64, -19, w + 128, 52, "0xFFFFFF3D") : caja(m.bolas, "borde", x - 64, -19, w + 128, 52, "0xFFFFFFFF") : icono(m.bolas, "chevron_left", x - 50, -9, 32) : icono(m.bolas, "chevron_right", x + w + 18, -9, 32)
+    end if
+    for i = desde to hasta
+        on = i = m.i : imagen(m.bolas, "pkg:/imagenes/avatar/circulo.png", x, 0, 14, 14, on ? "0xFFFFFFFF" : "0xFFFFFF70", "scaleToFit")
+        if on then
+            imagen(m.bolas, "pkg:/imagenes/avatar/circulo.png", x + 34, 0, 14, 14, "0xFFFFFFFF", "scaleToFit") : r = m.bolas.createChild("Rectangle") : r.setFields({ translation: [x + 7, 0], width: 34, height: 14, color: "0xFFFFFFFF" })
+        end if
+        x = x + (on ? 64 : 30)
+    end for
+end sub
+
+function tomaFoco() as boolean
+    tomaFocoFilas()
+    if m.zona = "lista" then return true
+    if m.portada then
+        pintaPildoras(m.pil, not m.enBolitas)
+        if m.titulos.count() > 1 then m.reloj.control = "start"
+    end if
+    entraSolo() : return true
+end function
+' Al regresar de otra pantalla
+function vuelve() as boolean
+    return tomaFoco()
+end function
+sub filaVista()
+    f = m.lista.rowItemFocused : m.cabeza.visible = not (m.portada and m.zona = "lista" and f <> invalid and f.count() = 2 and f[0] > 0)
+    avanza()
+end sub
+sub filaElegida()
+    s = m.lista.rowItemSelected : f = m.raiz.getChild(s[0])
+    if f = invalid or f.getChild(s[1]) = invalid then return
+    c = f.getChild(s[1])
+    if c.clase = "ancho" then
+        hacer({ que: "ficha", titulo: c.dato, sigue: true })
+    else if c.dato.gustos = true then
+        hacer({ que: "gustos" })
+    else
+        if c.clase = "genero" and m.global.arte <> invalid then c.dato = { g: c.dato.g }
+        abrirCosa(c)
+    end if
+end sub
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return false
+    if m.zona = "lista" then
+        if k = "up" and (m.portada or m.c.clase = "x") then
+            aCabeza() : pintaPildoras(m.pil, not m.enBolitas) : pintaBolas() : return true
+        end if
+        if k = "left" then
+            hacer({ que: "menu" }) : return true
+        end if
+        if k = "options" then
+            f = m.lista.rowItemFocused : c = f.count() = 2 ? m.raiz.getChild(f[0]).getChild(f[1]) : invalid
+            if c <> invalid and c.clase = "ancho" then hacer({ que: "pregunta", titulo: c.texto, lineas: [{ t: "Quitar de Seguir viendo", accion: { que: "orden", orden: { f: "olvidar", id: c.dato.id } } }, renglonLista(c.dato), { t: "Cancelar" }] })
+            if c <> invalid and c.clase = "poster" then hacer({ que: "pregunta", titulo: c.texto, lineas: [renglonLista(c.dato), { t: "Cancelar" }] })
+            return true
+        end if
+        return false
+    end if
+    if not m.portada then
+        if k = "down" then
+            aLista() : return true
+        end if
+        return false
+    end if
+    if m.enBolitas then
+        if k = "left" or k = "right" then
+            pasa(k = "left" ? -1 : 1) : return true
+        else if k = "up" then
+            m.enBolitas = false : pintaBolas() : pintaPildoras(m.pil, true) : return true
+        else if k = "down" then
+            if m.raiz.getChildCount() > 0 then
+                m.enBolitas = false : pintaBolas() : pintaPildoras(m.pil, false) : aLista()
+            end if
+            return true
+        else if k = "OK" then
+            hacer({ que: "ficha", titulo: actual() }) : return true
+        end if
+        return false
+    end if
+    r = teclaPildoras(m.pil, k)
+    if r = "ver" or r = "ficha" then
+        hacer({ que: "ficha", titulo: actual(), ver: r = "ver" })
+    else if r = "corazon" then
+        ordenar_({ f: "corazon", titulo: actual() }) : botonesPortada()
+    else if r = "otra" then
+        vaciar(m.pil.g) : m.pil.l = [] : m.problema.text = "" : pedir({ f: "portada", id: m.c.clase = "plataforma" ? m.c.estante.listas[m.c.estante.listas.count() - 1].id : invalid, clase: "Todo" }, "llegaPortada")
+    end if
+    if r <> "" then return true
+    if k = "play" and m.titulos.count() > 0 then
+        hacer({ que: "ficha", titulo: actual(), ver: true }) : return true
+    end if
+    if k = "down" then
+        if m.titulos.count() > 1 then
+            m.enBolitas = true : pintaPildoras(m.pil, false) : pintaBolas()
+        else
+            pintaPildoras(m.pil, false) : aLista()
+        end if
+        return true
+    end if
+    if k = "left" then
+        hacer({ que: "menu" }) : return true
+    end if
+    return false
+end function

@@ -1,0 +1,88 @@
+sub init()
+    m.top.focusable = true : m.i = 0 : m.l = [] : m.cuenta = m.global.cuenta : m.titulo = letrero(m.top, "¿Quién está viendo?", 0, 250, 72, "bold", "0xFFFFFFFF", 1920) : m.titulo.horizAlign = "center" : m.edita = false : m.abajo = false : m.g = m.top.createChild("Group") : m.aviso = letrero(m.top, "Buscando tus perfiles…", 0, 480, 32, "regular", SUAVE(), 1920) : m.aviso.horizAlign = "center" : m.pil = pildoras(m.top, 800, 580)
+    m.cuenta.observeFieldScoped("vista", "arma") : m.pedido = false : m.primero = true
+end sub
+sub empieza()
+    ordenar_({ f: "perfiles" }) : arma() : m.pedido = true
+end sub
+sub arma()
+    v = m.cuenta.vista : vaciar(m.g) : m.l = [] : n = v.perfiles.count() : m.aviso.visible = n = 0 : m.titulo.text = m.edita and n > 0 ? "¿Cuál quieres editar?" : "¿Quién está viendo?" : m.i = mayor(0, menor(m.i, n - 1))
+    if n = 0 then
+        m.edita = false : m.abajo = false
+        if v.falla <> "" then
+            m.aviso.text = v.falla : pastillas([{ id: "otra", texto: "Intentar de nuevo" }], 580)
+        else if m.pedido then
+            m.aviso.text = "Todavía no hay perfiles en tu cuenta." : pastillas([{ id: "agregar", texto: "Crear perfil", icono: "add", fuerte: true }], 580)
+        else
+            pastillas([], 580)
+        end if
+        pintaPildoras(m.pil, true) : return
+    end if
+    if m.primero then
+        m.primero = false
+        for i = 0 to n - 1
+            if v.perfiles[i].id = v.ultimo then m.i = i
+        end for
+    end if
+    paso = menor(308, 1760 / n) : x = (1920 - paso * n) / 2 + (paso - 248) / 2
+    for i = 0 to n - 1
+        g = m.g.createChild("Group") : g.translation = [x + i * paso, 460] : a = g.createChild("Group") : avatar(a, v.perfiles[i], 248) : r = imagen(g, "pkg:/imagenes/aro.png", -10, -10, 268, 268) : t = letrero(g, v.perfiles[i].nombre, -30, 276, 34, "semibold", SUAVE(), 308) : t.horizAlign = "center" : m.l.push({ id: v.perfiles[i].id, aro: r, t: t, p: v.perfiles[i] })
+        if m.edita then
+            imagen(a, "pkg:/imagenes/avatar/circulo.png", 0, 0, 248, 248, "0x00000080") : icono(a, "edit", 90, 90, 68)
+        end if
+    end for
+    l = [{ id: "editar", texto: m.edita ? "Listo" : "Editar", icono: m.edita ? "check" : "edit" }]
+    if m.edita and n < 6 then l.push({ id: "agregar", texto: "Agregar perfil", icono: "add" })
+    pastillas(l, 850) : pinta()
+end sub
+' Al centro, del ancho que les toque
+sub pastillas(l as object, y as float)
+    ponPildoras(m.pil, l) : m.pil.g.translation = [(1920 - m.pil.g.boundingRect().width) / 2, y]
+end sub
+sub pinta()
+    for i = 0 to m.l.count() - 1
+        m.l[i].aro.visible = i = m.i and not m.abajo : m.l[i].t.color = i = m.i and not m.abajo ? "0xFFFFFFFF" : SUAVE()
+    end for
+    pintaPildoras(m.pil, m.abajo)
+end sub
+function tomaFoco() as boolean
+    aquiFoco() : return true
+end function
+function vuelve() as boolean
+    arma() : return tomaFoco()
+end function
+sub pica(r as string)
+    if r = "otra" then
+        m.aviso.text = "Buscando tus perfiles…" : ordenar_({ f: "perfiles" })
+    else if r = "agregar" then
+        hacer({ que: "editor", perfil: { id: "", nombre: "", color: m.l.count() mod 8, cara: invalid } })
+    else if r = "editar" then
+        m.edita = not m.edita : m.abajo = false : m.i = 0 : arma()
+    end if
+end sub
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return false
+    if m.l.count() = 0 or m.abajo then
+        if k = "up" and m.abajo then
+            m.abajo = false : pinta() : return true
+        end if
+        if k = "back" and m.edita then
+            pica("editar") : return true
+        end if
+        r = teclaPildoras(m.pil, k) : pica(r) : return r <> ""
+    end if
+    if k = "left" or k = "right" then
+        m.i = menor(m.l.count() - 1, mayor(0, m.i + (k = "left" ? -1 : 1))) : pinta() : return true
+    end if
+    if k = "down" then
+        m.abajo = true : pinta() : return true
+    end if
+    if k = "back" and m.edita then
+        pica("editar") : return true
+    end if
+    if k = "OK" then
+        if m.edita then hacer({ que: "editor", perfil: m.l[m.i].p }) else ordenar_({ f: "perfil", id: m.l[m.i].id })
+        return true
+    end if
+    return false
+end function

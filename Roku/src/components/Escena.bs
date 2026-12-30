@@ -1,0 +1,230 @@
+' Quien manda: qué pantalla se ve, el menú, las preguntas y el video.
+sub init()
+    m.top.backgroundUri = "" : m.top.backgroundColor = TINTA() : a = CreateObject("roHttpAgent") : a.setCertificatesFile("common:/certs/ca-bundle.crt") : a.initClientCertificates() : m.top.setHttpAgent(a)
+    m.paginas = m.top.createChild("Group") : m.aqui = m.top.createChild("Group") : m.menuG = m.top.createChild("Group") : m.encima = m.top.createChild("Group") : m.videoG = m.top.createChild("Group") : m.pila = [] : m.etapa = "" : m.seq = 0 : m.quien = ""
+    m.cuenta = m.top.createChild("Cuenta") : m.global.addFields({ cuenta: m.cuenta, base: FABRICA(), corazones: {}, arte: fondosGuardados(), taller: CreateObject("roSGNode", "Group") }) : m.cuenta.observeField("vista", "cambio") : m.cuenta.observeField("manifiesto", "cambioManifiesto") : m.cuenta.control = "run" : entrada()
+    d = CreateObject("roDeviceInfo") : m.pinta = m.top.createChild("Timer") : m.pinta.duration = 25 : m.pinta.observeField("fire", "fondosDeHoy") : m.pinta.control = "start" : print "LUNETA "; VERSION(); " "; d.getModel(); " "; d.getUIResolution().height; " "; d.getVideoMode(); " chica "; chica()
+end sub
+' Entrada: las nubes se van deshaciendo y dejan ver la luna del logo. No estorba: lo de atrás se sigue cargando
+sub entrada()
+    g = m.top.createChild("Group") : g.id = "entrada" : m.entrada = g : r = g.createChild("Rectangle") : r.setFields({ width: 1920, height: 1080, color: TINTA() }) : l = 324  : cx = 960 : cy = 540 : k = l * 2.3
+    a = m.top.createChild("Animation") : a.duration = 3.4 : a.easeFunction = "linear" : m.sale = a
+    b = imagen(g, "pkg:/imagenes/brillo.png", cx - l * 2.5, cy - l * 2.5, l * 5, l * 5) : b.id = "eBrillo" : va(a, "eBrillo.opacity", 0.2, 2.6, [0.0], [1.0])
+    p = imagen(g, "pkg:/imagenes/luna_sola.png", cx - l / 2, cy - l / 2, l, l) : p.id = "eLuna" : p.scaleRotateCenter = [l / 2, l / 2] : va(a, "eLuna.opacity", 0.1, 2.0, [0.15], [1.0]) : va(a, "eLuna.scale", 0.1, 2.3, [0.93, 0.93], [1.0, 1.0])
+    for each n in [["1", -0.66, 0.5, -0.18, -0.84, -0.05, 1.12], ["2", -0.42, 0.458, 0.18, 0.84, 0.04, 1.12], ["3", -0.08, 0.368, 0, -0.1, 0.52, 1.1]]
+        h = k * n[2] : y = cy + l * n[1] : x = cx - k / 2 : c = g.createChild("Group") : c.id = "eNube" + n[0] : c.scaleRotateCenter = [k / 2, h / 2]
+        ' Debajo va la misma nube ya hecha niebla, que es lo último que se deshace
+        z = imagen(c, "pkg:/imagenes/niebla" + n[0] + ".png", -k * 0.15, -h * 0.15, k * 1.3, h * 1.3) : z.id = "eNiebla" + n[0] : z = imagen(c, "pkg:/imagenes/nube" + n[0] + ".png", 0, 0, k, h) : z.id = "eCerca" + n[0]
+        va(a, c.id + ".translation", 0, 3.4, [x + k * n[3], y], [x + k * n[4], y + h * n[5]]) : va(a, c.id + ".scale", 0, 3.4, [n[6], n[6]], [1.36, 1.36]) : va(a, "eCerca" + n[0] + ".opacity", 0.15, 1.9, [1.0], [0.0]) : va(a, "eNiebla" + n[0] + ".opacity", 0.5, 2.1, [1.0], [0.0])
+    end for
+    va(a, "entrada.opacity", 2.75, 0.6, [1.0], [0.0])
+    a.observeField("state", "entro") : a.control = "start"
+end sub
+' De un valor a otro, arrancando y frenando suave: el Roku une 30 puntos de una curva de coseno
+sub va(a as object, campo_ as string, desde as float, dura as float, ini as object, fin as object)
+    i = a.createChild(ini.count() = 2 ? "Vector2DFieldInterpolator" : "FloatFieldInterpolator") : c = [] : v = [] : t = a.duration
+    if desde > 0 then
+        c.push(0.0) : v.push(ini.count() = 2 ? ini : ini[0])
+    end if
+    for j = 0 to 30
+        q = (1 - cos(3.14159265 * j / 30)) / 2 : c.push(menor(1, (desde + dura * j / 30) / t)) : v.push(ini.count() = 2 ? [ini[0] + (fin[0] - ini[0]) * q, ini[1] + (fin[1] - ini[1]) * q] : ini[0] + (fin[0] - ini[0]) * q)
+    end for
+    if desde + dura < t then
+        c.push(1.0) : v.push(ini.count() = 2 ? fin : fin[0])
+    end if
+    i.key = c : i.keyValue = v : i.fieldToInterp = campo_
+end sub
+sub entro()
+    if m.entrada = invalid or m.sale.state <> "stopped" then return
+    m.top.removeChild(m.entrada) : m.top.removeChild(m.sale) : m.entrada = invalid
+end sub
+' Los fondos de los géneros salen de su Top 10 de hoy. Se buscan una vez al día, con calma, y se guardan
+function fondosGuardados() as object
+    o = parseJson(readAsciiFile("cachefs:/arte.json"))
+    if type(o) = "roAssociativeArray" then return o
+    return parseJson(readAsciiFile("pkg:/arte.json"))
+end function
+sub fondosDeHoy()
+    a = m.global.arte
+    if a = invalid or a.dia <> hoy() then pedir({ f: "arte" }, "llegaArte")
+end sub
+sub llegaArte(e as object)
+    pedidoDe(e) : r = e.getData()
+    if not fallo(r) then m.global.arte = r.arte
+end sub
+sub cambio()
+    v = m.cuenta.vista : m.global.base = v.base
+    if v.seq >= m.seq then
+        c = {} : for each t in v.lista : c[t.id] = true : end for
+        m.global.corazones = c
+    end if
+    if v.pendiente then pregunta({ titulo: "Hay cambios sin subir", texto: "No hay conexión con tu cuenta. Si sales ahora se pierde lo último que guardaste en este Roku.", indice: 1, lineas: [{ t: "Salir de todos modos", accion: { que: "orden", orden: { f: "salir", fuerza: true } } }, { t: "Cancelar" }] })
+    quien = v.etapa + (v.perfil = invalid ? "" : v.perfil.id)
+    if quien = m.quien then return
+    m.quien = quien : cierraVideo() : vaciar(m.encima) : guardaMenu() : m.duda = invalid : vaciar(m.paginas) : m.pila = [] : m.casa = invalid
+    if v.etapa = "entrar" then
+        abre("Entrar", {}, "")
+    else if v.etapa = "perfiles" then
+        abre("Perfiles", {}, "")
+    else
+        abre("Filas", { clase: "inicio" }, "inicio") : m.casa = m.pila[0]
+    end if
+end sub
+sub cambioManifiesto()
+    if m.menu <> invalid then abreMenu()
+end sub
+
+' Pantallas
+
+sub abre(tipo as string, config as object, id as string)
+    if m.pila.count() > 0 then m.pila.peek().n.visible = false
+    if m.pila.count() > 6 then
+        m.paginas.removeChild(m.pila[1].n) : m.pila.delete(1)
+    end if
+    c = cronometro() : n = m.paginas.createChild(tipo) : n.observeField("accion", "accion") : n.observeField("arriba", "letreroAqui") : m.pila.push({ n: n, id: id, c: config }) : n.config = config : n.callFunc("tomaFoco") : letreroAqui() : tardo("abre " + tipo + " " + tx(config.clase), c)
+end sub
+sub atras()
+    if m.pila.count() < 2 then return
+    m.paginas.removeChild(m.pila.pop().n) : p = m.pila.peek().n : p.visible = true : p.callFunc("vuelve") : letreroAqui()
+end sub
+sub seccion(tipo as string, config as object, id as string)
+    guardaMenu()
+    ' Inicio se queda armado: volver a él es inmediato
+    for i = m.paginas.getChildCount() - 1 to 0 step -1
+        n = m.paginas.getChild(i)
+        if m.casa <> invalid and n.isSameNode(m.casa.n) then n.visible = false else m.paginas.removeChild(n)
+    end for
+    m.pila = []
+    if id = "inicio" and m.casa <> invalid then
+        m.pila.push(m.casa) : m.casa.n.visible = true : m.casa.n.callFunc("vuelve") : letreroAqui()
+    else
+        abre(tipo, config, id)
+        if id = "inicio" then m.casa = m.pila[0]
+    end if
+end sub
+' La pastilla de arriba a la izquierda, con el nombre de donde estás
+sub letreroAqui()
+    ver = m.pila.count() = 1 and m.menu = invalid
+    if ver then ver = m.pila[0].id <> "" and m.pila[0].n.arriba
+    m.aqui.visible = ver and m.video = invalid
+    if not ver or m.pila[0].id = m.dice then return
+    p = m.pila[0] : m.dice = p.id : vaciar(m.aqui) : f = caja(m.aqui, "r24", 76, 44, 100, 68, "0x00000070") : icono(m.aqui, "chevron_left", 92, 60, 36, SUAVE()) : g = m.aqui.createChild("Group") : g.translation = [138, 56]
+    if left(p.id, 2) = "p/" then
+        nombre = p.c.estante.nombre : marca(g, nombre, 44)
+    else
+        s = { buscar: ["Buscar", "search"], inicio: ["Inicio", "home"], generos: ["Géneros", "theater_comedy"], lista: ["Mi lista", "favorite"], ajustes: ["Ajustes", "settings"] }[p.id] : nombre = s[0] : icono(g, s[1], 4, 4, 36)
+    end if
+    t = letrero(m.aqui, nombre, 200, 44, 28, "semibold") : t.height = 68 : t.vertAlign = "center" : f.width = 156 + t.boundingRect().width
+end sub
+sub abreMenu()
+    if m.pila.count() <> 1 or m.pila[0].id = "" then return
+    c = cronometro() : v = m.cuenta.vista : man = m.cuenta.manifiesto
+    if m.menuG.getChildCount() = 0 then m.menuG.createChild("Menu").observeField("accion", "accion")
+    m.menu = m.menuG.getChild(0) : m.menu.visible = true
+    m.menu.config = { perfil: v.perfil, estantes: man = invalid ? [] : man.estantes, aqui: m.pila[0].id } : m.menu.callFunc("tomaFoco") : letreroAqui() : tardo("menu", c)
+end sub
+sub guardaMenu()
+    if m.menu <> invalid then m.menu.visible = false
+    m.menu = invalid
+end sub
+sub cierraMenu()
+    if m.menu = invalid then return
+    guardaMenu() : m.pila.peek().n.callFunc("tomaFoco") : letreroAqui()
+end sub
+sub pregunta(c as object)
+    if m.duda <> invalid then m.encima.removeChild(m.duda)
+    m.duda = m.encima.createChild("Pregunta") : m.duda.observeField("accion", "accion") : m.duda.config = c : m.duda.callFunc("tomaFoco")
+end sub
+
+sub accion(e as object)
+    haz(e.getData())
+end sub
+sub haz(a as object)
+    if a = invalid then return
+    q = a.que
+    if q = "ficha" then
+        abre("Ficha", { titulo: a.titulo, ver: a.ver = true, sigue: a.sigue = true }, "")
+    else if q = "correo" then
+        abre("Correo", {}, "")
+    else if q = "editor" then
+        abre("Editor", { perfil: a.perfil }, "")
+    else if q = "avisa" then
+        m.pila.peek().n.avisa = a
+    else if q = "actor" then
+        abre("Filas", { clase: "actor", persona: a.persona }, "")
+    else if q = "genero" then
+        abre("Filas", { clase: "genero", g: a.g, fondo: tx(m.global.arte[a.g[0]]) }, "")
+    else if q = "todo" then
+        abre("Rejilla", { clase: "todo", nombre: a.nombre, id: a.id, tipo: a.clase }, "")
+    else if q = "gustos" then
+        abre("Rejilla", { clase: "gustos" }, "")
+    else if q = "atras" then
+        atras()
+    else if q = "menu" then
+        abreMenu()
+    else if q = "cierraMenu" then
+        cierraMenu()
+    else if q = "seccion" then
+        if a.id = "inicio" then
+            seccion("Filas", { clase: "inicio" }, "inicio")
+        else if a.id = "ajustes" then
+            seccion("Ajustes", {}, "ajustes")
+        else
+            seccion("Rejilla", { clase: a.id }, a.id)
+        end if
+    else if q = "plataforma" then
+        seccion("Filas", { clase: "plataforma", estante: a.estante }, "p/" + a.estante.nombre)
+    else if q = "pregunta" then
+        pregunta(a)
+    else if q = "cierra" then
+        m.encima.removeChild(m.duda) : m.duda = invalid
+        if m.menu <> invalid then m.menu.callFunc("tomaFoco") else m.pila.peek().n.callFunc("tomaFoco")
+        haz(a.despues)
+    else if q = "orden" then
+        o = a.orden : m.seq = m.seq + 1 : o.seq = m.seq
+        if o.f = "corazon" then
+            ' El corazón cambia al momento, sin esperar a que se guarde
+            c = m.global.corazones : c[o.titulo.id] = c[o.titulo.id] <> true : m.global.corazones = c
+        end if
+        m.cuenta.orden = o
+    else if q = "reproducir" then
+        reproducir(a)
+    else if q = "paraVideo" then
+        cierraVideo() : p = m.pila.peek().n : p.callFunc("vuelve")
+        if a.escoge = true then p.avisa = { f: "versiones" }
+    end if
+end sub
+
+' Video: al abrirlo se esconde lo demás para dejarle todo el Roku
+
+sub reproducir(a as object)
+    if m.video <> invalid then
+        m.video.callFunc("cierra") : vaciar(m.videoG)
+    end if
+    m.paginas.visible = false : m.encima.visible = false : m.menuG.visible = false : m.aqui.visible = false : m.video = m.videoG.createChild("Reproductor") : m.video.observeField("accion", "accion") : m.video.config = a : m.video.callFunc("tomaFoco")
+end sub
+sub cierraVideo()
+    if m.video = invalid then return
+    m.video.callFunc("cierra") : vaciar(m.videoG) : m.video = invalid : m.paginas.visible = true : m.encima.visible = true : m.menuG.visible = true : letreroAqui()
+end sub
+
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return false
+    if k = "back" and m.video = invalid and m.duda = invalid and m.pila.count() > 0 then
+        if m.pila.count() > 1 then
+            atras() : return true
+        end if
+        if m.pila[0].id = "" then return false ' sale de la app
+        if m.menu = invalid then
+            abreMenu() : return true
+        end if
+        if m.pila[0].id <> "inicio" then
+            haz({ que: "seccion", id: "inicio" }) : return true
+        end if
+        return false
+    end if
+    if k = "left" and m.menu = invalid and m.video = invalid and m.pila.count() = 1 then
+        abreMenu() : return true
+    end if
+    return false
+end function

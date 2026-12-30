@@ -1,0 +1,7 @@
+sub Main()
+    s = CreateObject("roSGScreen") : p = CreateObject("roMessagePort") : s.setMessagePort(p) : s.createScene("Escena") : s.show()
+    while true
+        e = wait(0, p)
+        if type(e) = "roSGScreenEvent" and e.isScreenClosed() then return
+    end while
+end sub

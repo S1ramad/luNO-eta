@@ -1,0 +1,310 @@
+' La ficha de una película o serie: versiones, temporadas, episodios y reparto.
+sub init()
+    m.top.focusable = true : m.versiones = [] : m.episodio = invalid : m.t = invalid : m.temporada = 1 : m.buscando = false : m.masBusca = false : m.sinVersion = "" : m.falla = "" : m.perdido = "" : m.hondo = "" : m.de = "" : m.llego = "" : m.aviso = "" : m.escogida = ""
+end sub
+sub empieza()
+    m.previa = m.top.config.titulo : m.escoge = m.top.config.ver = true : m.sigue = m.top.config.sigue = true : m.tope = 96 : hazFilas(897) : c = m.cabeza : m.cuenta = m.global.cuenta
+    m.fondo = imagen(c, "", 0, 0, 1920, 1080, "", "scaleToZoom") : imagen(c, "pkg:/imagenes/velo.png", 0, 0, 1920, 881) : r = c.createChild("Rectangle") : r.setFields({ translation: [0, 880], width: 1920, height: 1400, color: TINTA() })
+    m.logo = imagen(c, "", 112, 380, 680, 184) : m.logo.observeField("loadStatus", "logoListo") : m.nombre = letrero(c, "", 112, 400, 76, "bold", "0xFFFFFFFF", 1000, 2) : m.datos = letrero(c, "", 112, 540, 26, "semibold", "0xFFFFFFE0") : m.nota = letrero(c, "", 112, 540, 26, "semibold", "0xFFD166FF") : m.sinopsis = letrero(c, "", 112, 588, 26, "regular", "0xFFFFFFE0", 1000, 4)
+    m.pil = pildoras(c, 112, 770) : m.gira = c.createChild("BusySpinner") : m.gira.poster.uri = "pkg:/imagenes/iconos/replay.png" : m.gira.poster.width = 44 : m.gira.poster.height = 44 : m.gira.visible = false : pinta(m.previa) : botones() : traer()
+    m.cuenta.observeFieldScoped("vista", "botones") : m.cuenta.observeFieldScoped("manifiesto", "traeVersiones")
+end sub
+sub traer()
+    m.falla = "" : botones() : pedir({ f: "ficha", tipo: m.previa.tipo, id: m.previa.id }, "llegaFicha")
+end sub
+sub llegaFicha(e as object)
+    pedidoDe(e) : r = e.getData()
+    if fallo(r) then
+        m.falla = r.texto : botones() : return
+    end if
+    m.t = r.titulo : pinta(m.t) : m.episodio = cual()
+    if m.episodio <> invalid then m.temporada = m.episodio.temporada
+    temporadas_() : episodios() : traeVersiones() : pedir({ f: "reparto", tipo: m.t.tipo, id: m.t.id }, "llegaReparto") : botones()
+end sub
+sub pinta(t as object)
+    m.fondo.uri = foto(t.fondo = "" ? t.poster : t.fondo, "w1280") : m.nombre.text = t.logo = "" ? t.nombre : "" : m.nombre.translation = [112, len(t.nombre) > 26 ? 330 : 420]
+    if t.logo <> "" then m.logo.uri = foto(t.logo, talla("logo"))
+    m.datos.text = datos(t) : m.nota.text = t.nota = "" ? "" : "★ " + t.nota : m.nota.translation = [112 + (m.datos.text = "" ? 0 : m.datos.boundingRect().width + 20), 540] : m.sinopsis.text = t.texto
+end sub
+sub logoListo()
+    if m.logo.loadStatus = "ready" then acomodaLogo(m.logo, 112, 522, 680, 184)
+    if m.logo.loadStatus = "failed" then m.nombre.text = m.previa.nombre
+end sub
+' Donde te quedaste; si terminaste ese episodio, el que sigue; si no has visto nada, el primero
+function cual() as dynamic
+    if m.t.tipo <> "series" then return invalid
+    s = temporadas(m.t)
+    if s.count() = 0 then return invalid
+    primero = enTemporada(m.t, s[0])[0] : a = m.cuenta.avances : u = a = invalid ? invalid : a.titulos[m.t.id]
+    if u = invalid or u.episodio = invalid then return primero
+    if not u.fin then return u.episodio
+    n = despues(m.t, u.episodio)
+    if n <> invalid and salio(n) then return n
+    return u.episodio
+end function
+function video() as string
+    if m.t = invalid then return ""
+    if m.t.tipo = "movie" then return m.t.id
+    return m.episodio = invalid ? "" : m.episodio.id
+end function
+' El archivo con el que se quedó a medias, para seguir con el mismo
+function archivoDe(id as string) as string
+    a = m.cuenta.avances : p = a = invalid or id = "" ? invalid : a.videos[id]
+    if p = invalid or p.p <= 60 or p.p / p.d >= 0.93 then return ""
+    return tx(p.archivo)
+end function
+function puede() as boolean
+    man = m.cuenta.manifiesto : return m.falla = "" and video() <> "" and man <> invalid and man.videos
+end function
+' Cuál de las que llegaron es ese archivo, o -1
+function mia() as integer
+    a = archivoDe(video())
+    if a <> "" and m.llego = video() then
+        for i = 0 to m.versiones.count() - 1
+            if m.versiones[i].clave = a then return i
+        end for
+    end if
+    return -1
+end function
+sub traeVersiones()
+    v = video()
+    if not puede() then
+        botones() : return
+    end if
+    if m.de <> v then
+        m.de = v : m.llego = "" : m.versiones = [] : m.sinVersion = "" : m.aviso = "" : m.escogida = "" : m.masBusca = false : m.buscando = true : ponFila(1, "version", "", invalid) : pedir({ f: "versiones", tipo: m.t.tipo, id: v, archivo: archivoDe(v) }, "llegaVersiones")
+    end if
+    botones() : avanza()
+end sub
+sub llegaVersiones(e as object)
+    t = pedidoDe(e) : r = e.getData()
+    if t.que.id <> m.de then return
+    m.buscando = false : m.llego = m.de
+    if fallo(r) then m.sinVersion = r.texto else m.versiones = r.versiones
+    filaVersiones() : botones() : avanza()
+end sub
+' "Buscar más opciones": tarda unos 10 segundos y pone el latino primero
+sub buscaMas()
+    if m.masBusca or m.buscando then return
+    m.masBusca = true : m.aviso = "" : pedir({ f: "versiones", tipo: m.t.tipo, id: m.de, archivo: archivoDe(m.de), mas: true }, "llegaMas") : filaVersiones()
+end sub
+sub llegaMas(e as object)
+    t = pedidoDe(e) : r = e.getData()
+    if t.que.id <> m.de then return
+    m.masBusca = false : m.hondo = m.de
+    if fallo(r) then
+        m.aviso = r.texto : filaVersiones() : avanza() : return
+    end if
+    antes = m.versiones.count() : m.versiones = juntaVersiones(m.versiones, r.versiones) : n = m.versiones.count() - antes : m.sinVersion = "" : m.aviso = n > 1 ? "Salieron " + n.toStr() + " más" : n = 1 ? "Salió una más" : "No salió nada nuevo" : filaVersiones() : botones()
+    if n > 0 and m.zona = "lista" then m.lista.jumpToRowItem = [0, 0]
+    avanza()
+end sub
+' Seguir viendo arranca solo con el mismo archivo; si ya no está o no se sabe cuál era, se escoge
+sub avanza()
+    if not puede() or not m.top.isInFocusChain() then return
+    if m.sigue then
+        i = mia() : a = archivoDe(video())
+        if i >= 0 then
+            reproduce(m.versiones[i]) : return
+        end if
+        if a <> "" and (m.llego <> video() or m.masBusca) then return
+        if a <> "" and m.hondo <> video() then
+            buscaMas() : return ' puede estar en la búsqueda larga
+        end if
+        m.sigue = false : m.escoge = true
+        if a <> "" then m.perdido = video()
+        botones()
+    end if
+    if m.escoge and m.llego = video() then
+        m.escoge = false : aVersiones()
+    end if
+end sub
+' Escoger: el control se va a la sección de versiones. Nada se reproduce hasta que se escoge
+sub aVersiones()
+    if m.raiz.getChildCount() = 0 or m.raiz.getChild(0).clase <> "version" then return
+    m.lista.jumpToRowItem = [0, 0]
+    if m.zona = "cabeza" then
+        pintaPildoras(m.pil, false) : aLista()
+    end if
+end sub
+' La que va marcada: la que escogiste o la que estabas viendo
+function cualVersion() as integer
+    if m.llego = video() and m.escogida <> "" then
+        for i = 0 to m.versiones.count() - 1
+            if m.versiones[i].url = m.escogida then return i
+        end for
+    end if
+    return mia()
+end function
+sub filaVersiones()
+    if m.buscando then return
+    n = CreateObject("roSGNode", "ContentNode") : yo = cualVersion()
+    for i = 0 to m.versiones.count() - 1
+        x = m.versiones[i] : c = cosa(n, "version", x.nombre, "", { i: i }) : c.nota = x.duda ? "Puede ser otro título" : x.peso : c.puesta = i = yo
+    end for
+    ' El botón de buscar más va al final de la misma sección
+    c = cosa(n, "version", m.masBusca ? "Buscando…" : "Buscar más", "", { i: -1 }) : c.nota = m.masBusca ? "Unos 10 s" : m.aviso <> "" ? m.aviso : "Latino primero" : ponFila(1, "version", "", n)
+end sub
+sub avisa()
+    a = m.top.avisa
+    if a <> invalid and a.f = "versiones" and puede() then
+        m.escoge = true : traeVersiones()
+    end if
+end sub
+sub temporadas_()
+    s = temporadas(m.t)
+    if s.count() < 2 then return
+    n = CreateObject("roSGNode", "ContentNode")
+    for each x in s
+        c = cosa(n, "pastilla", x > 0 ? "Temporada " + x.toStr() : "Especiales", "", { s: x }) : c.puesta = x = m.temporada
+    end for
+    ponFila(2, "pastilla", "", n)
+end sub
+sub episodios()
+    if m.t.episodios.count() = 0 then return
+    n = CreateObject("roSGNode", "ContentNode") : a = m.cuenta.avances : i = 0 : m.lugar = 0
+    for each e in enTemporada(m.t, m.temporada)
+        c = cosa(n, "ancho", e.nombre, foto(e.foto = "" ? m.t.fondo : e.foto, talla("ancho")), e) : c.nota = "Episodio " + e.numero.toStr() + (salio(e) ? "" : ", próximamente") : c.mas = e.texto : c.apagada = not salio(e)
+        p = a = invalid ? invalid : a.videos[e.id]
+        if p <> invalid and p.p > 60 then c.avance = menor(1, p.p / p.d)
+        if m.episodio <> invalid and m.episodio.id = e.id then m.lugar = i
+        i = i + 1
+    end for
+    ponFila(3, "ancho", "", n)
+end sub
+sub llegaReparto(e as object)
+    t = pedidoDe(e)
+    if not fallo(e.getData()) and t.nodo <> invalid then
+        for i = 0 to t.nodo.getChildCount() - 1
+            f = t.nodo.getChild(i) : ponFila(4 + i, "cara", f.title, f)
+        end for
+    end if
+end sub
+sub botones()
+    man = m.cuenta.manifiesto : v = video() : a = m.cuenta.avances : p = a = invalid or v = "" ? invalid : a.videos[v] : sigue = p <> invalid and p.p > 61 and p.p / p.d < 0.93 : lista_ = puede() : yo = cualVersion() : l = []
+    if m.falla <> "" then
+        s = "Intentar de nuevo" : m.sinopsis.text = m.falla
+    else if lista_ then
+        if yo >= 0 then
+            s = (sigue ? "Seguir " : "Ver ") + (m.episodio = invalid ? "" : clave_(m.episodio) + " ") + "en " + m.versiones[yo].nombre
+        else if m.llego <> v then
+            s = "Buscando versiones…"
+        else if m.versiones.count() > 0 then
+            s = "Elige una versión"
+        else
+            s = m.sinVersion = "" ? "No hay versiones por ahora" : m.sinVersion
+        end if
+        if m.t <> invalid then m.sinopsis.text = m.perdido = v and yo < 0 ? "El archivo de la otra vez ya no está. Elige otro." : m.t.texto
+    else if man <> invalid and tx(man.error) <> "" then
+        s = "No hay conexión con tu addon"
+    else if man <> invalid and not man.videos then
+        s = "Falta tu link: entra con tu teléfono"
+    else
+        s = "Cargando…"
+    end if
+    l.push({ id: "ver", texto: s, icono: lista_ and yo >= 0 ? "play_arrow" : invalid, fuerte: lista_ and yo >= 0 })
+    si_ = esGusto(m.previa.id) : l.push({ id: "corazon", texto: "", icono: si_ ? "favorite" : "favorite_border", rojo: si_ }) : ponPildoras(m.pil, l) : pintaPildoras(m.pil, m.zona = "cabeza" and m.top.isInFocusChain()) : m.gira.visible = lista_ and (m.sigue or m.llego <> v) : m.gira.translation = [136 + m.pil.g.boundingRect().width, 788]
+end sub
+sub reproduce(v as object)
+    m.sigue = false : m.escoge = false : hacer({ que: "reproducir", titulo: m.t, episodio: m.episodio, version: v })
+end sub
+sub principal()
+    man = m.cuenta.manifiesto
+    if m.falla <> "" then
+        m.sinopsis.text = m.previa.texto : traer()
+    else if puede() then
+        i = cualVersion()
+        if i >= 0 then
+            reproduce(m.versiones[i])
+        else if m.versiones.count() > 0 then
+            aVersiones()
+        else if not m.buscando then
+            m.de = "" : traeVersiones()
+        end if
+    else if man = invalid or tx(man.error) <> "" then
+        ordenar_({ f: "manifiesto" })
+    end if
+end sub
+' Lo que llevas a medias sigue con su archivo; lo demás pregunta con cuál
+sub verlo()
+    if archivoDe(video()) <> "" then m.sigue = true else m.escoge = true
+    traeVersiones()
+end sub
+' La primera vez que bajas a los episodios caes en el que vas
+sub filaVista()
+    f = m.lista.rowItemFocused
+    if f = invalid or f.count() <> 2 or m.zona <> "lista" then return
+    n = m.raiz.getChild(f[0])
+    if n <> invalid and n.clase = "ancho" and m.puesto <> m.temporada then
+        m.puesto = m.temporada
+        if f[1] <> m.lugar then m.lista.jumpToRowItem = [f[0], m.lugar]
+    end if
+end sub
+sub filaElegida()
+    s = m.lista.rowItemSelected : f = m.raiz.getChild(s[0])
+    if f = invalid or f.getChild(s[1]) = invalid then return
+    c = f.getChild(s[1])
+    if c.clase = "version" then
+        if c.dato.i < 0 then
+            buscaMas()
+        else if c.puesta then
+            reproduce(m.versiones[c.dato.i])
+        else
+            m.escogida = m.versiones[c.dato.i].url
+            for i = 0 to f.getChildCount() - 1 : f.getChild(i).puesta = f.getChild(i).dato.i = c.dato.i : end for
+            m.zona = "cabeza" : m.pil.i = 0 : botones() : tomaFoco()
+        end if
+    else if c.clase = "pastilla" then
+        m.temporada = c.dato.s
+        for i = 0 to f.getChildCount() - 1 : f.getChild(i).puesta = f.getChild(i).dato.s = m.temporada : end for
+        episodios()
+    else if c.clase = "ancho" then
+        if c.apagada then return
+        i = cualVersion()
+        if m.episodio <> invalid and m.episodio.id = c.dato.id and i >= 0 then
+            reproduce(m.versiones[i])
+        else
+            m.episodio = c.dato : verlo()
+        end if
+    else
+        abrirCosa(c)
+    end if
+end sub
+function tomaFoco() as boolean
+    tomaFocoFilas() : pintaPildoras(m.pil, m.zona = "cabeza") : return true
+end function
+function vuelve() as boolean
+    if m.t <> invalid then
+        e = cual()
+        if e <> invalid and (m.episodio = invalid or e.id <> m.episodio.id) then
+            m.episodio = e : m.temporada = e.temporada : temporadas_()
+        end if
+        episodios() : traeVersiones() : botones()
+    end if
+    return tomaFoco()
+end function
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return false
+    if m.zona = "lista" then
+        if k = "up" then
+            aCabeza() : pintaPildoras(m.pil, true) : return true
+        end if
+        return false
+    end if
+    r = teclaPildoras(m.pil, k)
+    if r = "ver" then
+        principal()
+    else if r = "corazon" then
+        ordenar_({ f: "corazon", titulo: m.t = invalid ? m.previa : m.t }) : botones()
+    end if
+    if r <> "" then return true
+    if k = "play" and puede() then
+        principal() : return true
+    end if
+    if k = "down" then
+        pintaPildoras(m.pil, false) : primera = m.lista.rowItemFocused : aLista()
+        if m.raiz.getChildCount() = 0 then pintaPildoras(m.pil, true)
+        return true
+    end if
+    return false
+end function

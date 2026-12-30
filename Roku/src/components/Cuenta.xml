@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- La cuenta, los perfiles y lo que ves. Vive todo el tiempo que la app está abierta y es la única que habla con la base de datos. -->
+<component name="Cuenta" extends="Task">
+    <interface>
+        <field id="orden" type="assocarray" alwaysNotify="true" />
+        <field id="vista" type="assocarray" alwaysNotify="true" />
+        <field id="avances" type="assocarray" alwaysNotify="true" />
+        <field id="paraTi" type="assocarray" alwaysNotify="true" />
+        <field id="senales" type="assocarray" />
+        <field id="manifiesto" type="assocarray" alwaysNotify="true" />
+        <field id="hecho" type="assocarray" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/curva.brs" />
+    <script type="text/brightscript" uri="pkg:/source/cripto.brs" />
+    <script type="text/brightscript" uri="Cuenta.bs" />
+</component>

@@ -1,0 +1,21 @@
+Luneta.xcodeproj
+App/Info.plist
+.build
+build
+DerivedData
+.DS_Store
+node_modules
+salida
+__pycache__
+Web/salida/
+# Nunca al repositorio
+firma/
+*.jks
+*.keystore
+*.clave
+*.pem
+*.mobileprovision
+.env*
+*.ipa
+*.apk
+*.wgt

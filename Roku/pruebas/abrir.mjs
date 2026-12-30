@@ -1,0 +1,8 @@
+// La entrada, la pregunta de quién está viendo y entrar con correo: node pruebas/abrir.mjs pregunta|correo [carpeta]
+import { mkdirSync } from "node:fs"; import { correr } from "./correr.mjs"; import { prepara, registro } from "./servidor.mjs";
+const cual = process.argv[2] || "pregunta", sale = process.argv[3] || "/tmp/rk-abrir"; mkdirSync(sale, { recursive: true }); const { app, casa } = await prepara();
+const l = await correr(async ({ tecla, foto, espera, manda }) => { const f = (n, ms) => espera(ms).then(() => foto(`${sale}/${cual}-${n}.png`));
+  for (let i = 0; i < 9; i++) await f("entrada-" + i, 350); await f("1", 3000); if (cual === "correo") { await tecla("ok"); await f("2", 600); await tecla("ok"); await f("3", 1500); const letras = async t => { for (const c of t) { await manda(c.charCodeAt(0), 0); await espera(80); await manda(c.charCodeAt(0), 100); await espera(150); } }, listo = async () => { await tecla("down", 4, 200); await tecla("ok"); };
+    await letras("ab@c.d"); await f("4", 500); await listo(); await f("5", 800); await tecla("ok"); await espera(900); await letras("xy"); await f("6", 400); await listo(); await f("7", 800); await tecla("ok"); await f("8", 1500);
+    await tecla("up"); await tecla("ok"); await espera(900); await letras("z"); await f("9", 400); await listo(); await espera(600); await tecla("ok"); await f("91", 4000); } else { await tecla("ok"); await f("2", 9000); }
+}, { registry: cual === "correo" ? new Map() : registro(casa), app }); console.log(l.filter(x => /error|rror en|MURIÓ|warning/i.test(x)).slice(0, 20).join("\n")); process.exit(0);

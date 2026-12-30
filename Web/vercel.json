@@ -1,0 +1,7 @@
+{
+  "git": { "deploymentEnabled": { "*": false, "main": true } },
+  "headers": [
+    { "source": "/((?!carro).*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }, { "key": "X-Content-Type-Options", "value": "nosniff" }] }
+  ],
+  "rewrites": [{ "source": "/qr", "destination": "https://tu-proyecto.supabase.co/functions/v1/qr" }]
+}

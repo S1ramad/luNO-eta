@@ -1,0 +1,618 @@
+sub init()
+    m.top.functionName = "correr"
+end sub
+function CASA() as string
+    return "https://tu-proyecto.supabase.co/"
+end function
+function PUBLICA() as string
+    return "sb_publishable_TU_CLAVE"
+end function
+
+' Lo que se queda en el Roku. El sistema lo guarda cifrado y solo se lo da a esta app
+function guardado(k as string) as string
+    r = CreateObject("roRegistrySection", "luneta")
+    return r.exists(k) ? r.read(k) : ""
+end function
+sub guardar(k as string, v as string)
+    r = CreateObject("roRegistrySection", "luneta")
+    if v = "" then r.delete(k) else r.write(k, v)
+    r.flush()
+end sub
+
+sub correr()
+    m.port = CreateObject("roMessagePort") : m.top.observeField("orden", m.port) : m.reloj = CreateObject("roTimespan") : m.reloj.mark()
+    m.sesion = leer(guardado("sesion")) : m.invitado = guardado("sinCuenta") <> "" : m.perfil = invalid : u = aa(leer(guardado("perfil"))) : m.ultimo = u = invalid ? "" : tx(u.id) : m.perfiles = [] : m.aviso = "" : m.falla = "" : m.qr = invalid
+    m.plan = -1 : m.visto = -1000000 : m.seq = 0 : m.gustoAntes = "" : m.manif = invalid : m.base = "" : cargar() : escogeAddon() : publicar() : traeManifiesto()
+    ' Al abrir siempre se pregunta quién está viendo; el de la última vez queda señalado
+    paraMi()
+    while true
+        t = 0
+        if m.qr <> invalid then
+            t = mayor(1, m.qr.pregunta - m.reloj.totalMilliseconds())
+        else if m.plan >= 0 then
+            t = mayor(1, m.plan - m.reloj.totalMilliseconds())
+        end if
+        e = wait(t, m.port)
+        if type(e) = "roSGNodeEvent" then hacer(e.getData()) else tocar()
+    end while
+end sub
+' Lo que toca por la hora: preguntar por el QR o sincronizar
+sub tocar()
+    if m.qr <> invalid then
+        if m.reloj.totalMilliseconds() >= m.qr.pregunta then preguntaQr()
+    else if m.plan >= 0 and m.reloj.totalMilliseconds() >= m.plan then
+        m.plan = -1 : sincronizar()
+    end if
+end sub
+sub plan(ms as integer)
+    if m.sesion = invalid or m.perfil = invalid then return
+    if m.plan >= 0 and ms > 5000 then return
+    m.plan = m.reloj.totalMilliseconds() + ms
+end sub
+
+sub hacer(o as object)
+    if o.seq <> invalid then m.seq = o.seq
+    f = o.f
+    if f = "corazon" then
+        id = o.titulo.id : antes = m.gustan[id] : si_ = antes = invalid or antes.borrado : a = ahora()
+        m.gustan[id] = { titulo: ligero(o.titulo), agregado: si_ or antes = invalid ? a : antes.agregado, fecha: a, borrado: not si_ } : m.nuevosG[id] = true : cambio(2000) : paraMi()
+    else if f = "avance" then
+        p = o.avance : p.fecha = ahora() : p.borrado = false : p.titulo = ligero(p.titulo) : m.vistos[p.video] = p : m.nuevosV[p.video] = true
+        if o.vista <> invalid and m.perfil <> invalid then m.historial[o.vista.id] = o.vista
+        cambio(o.fin = true ? 0 : 30000)
+        if o.fin = true then paraMi()
+    else if f = "olvidar" then
+        for each k in m.vistos
+            v = m.vistos[k]
+            if v.titulo.id = o.id and not v.borrado then
+                v.borrado = true : v.fecha = ahora() : m.nuevosV[k] = true
+            end if
+        end for
+        cambio(2000)
+    else if f = "gustos" then
+        if m.perfil <> invalid then
+            m.perfil.gustos = [] : j = []
+            for each t in parte(o.titulos, 0, 20)
+                x = titulo({ id: t.id, type: t.tipo, name: t.nombre, poster: t.poster }) : m.perfil.gustos.push(x) : j.push(tituloJson(x))
+            end for
+            m.perfil.crudo.tastes = leer("[" + junta(j, ",") + "]") : guardar("perfil", cj(m.perfil.crudo)) : publicar()
+            r = nube("PATCH", "rest/v1/profiles?id=eq." + m.perfil.id, "{" + chr(34) + "tastes" + chr(34) + ":[" + junta(j, ",") + "]}", "return=minimal")
+            if fallo(r) then
+                m.falla = r.texto : publicar()
+            end if
+            paraMi()
+        end if
+    else if f = "audio" then
+        guardar("audio", o.audio) : publicar()
+    else if f = "sincronizar" then
+        avisar(true)
+        if m.sesion <> invalid then sincronizar()
+    else if f = "perfil" then
+        for each p in m.perfiles
+            if p.id = o.id then
+                m.perfil = p : m.ultimo = p.id : guardar("perfil", cj(p.crudo)) : cargar() : m.gustoAntes = "" : m.visto = -1000000 : m.top.paraTi = invalid : publicar() : sincronizar() : paraMi()
+            end if
+        end for
+    else if f = "guardaPerfil" then
+        guardaPerfil(o)
+    else if f = "borraPerfil" then
+        r = nube("DELETE", "rest/v1/profiles?id=eq." + o.id, "", "return=minimal")
+        if not fallo(r) then
+            guardar("biblioteca" + left(o.id, 8), "") : traePerfiles()
+        end if
+        m.top.hecho = { bien: not fallo(r), texto: fallo(r) ? r.texto : "" }
+    else if f = "cambiarPerfil" then
+        if not vacio(m.nuevosG) or not vacio(m.nuevosV) then sincronizar()
+        m.perfil = invalid : guardar("perfil", "") : m.plan = -1 : cargar() : publicar() : traePerfiles()
+    else if f = "perfiles" then
+        traePerfiles()
+    else if f = "clave" then
+        q = chr(34) : r = nube("POST", "auth/v1/token?grant_type=password", "{" + q + "email" + q + ":" + cj(o.correo) + "," + q + "password" + q + ":" + cj(o.clave) + "}", "", false) : bien = not fallo(r)
+        if bien then bien = ponSesion(r.texto)
+        if bien then
+            m.qr = invalid : yaEntro()
+        else
+            d = tx(r.detalle) : t = tx(r.texto)
+            if instr(1, d, "invalid_credentials") > 0 then t = "El correo o la contraseña no son correctos."
+            if instr(1, d, "email_not_confirmed") > 0 then t = "Falta confirmar ese correo. Entra una vez en Luneta de tu teléfono."
+            m.top.hecho = { bien: false, texto: t }
+        end if
+    else if f = "qr" then
+        empiezaQr()
+    else if f = "sinCuenta" then
+        guardar("sinCuenta", "1") : m.invitado = true : m.qr = invalid : m.perfil = invalid : m.aviso = "" : cargar() : publicar() : paraMi()
+    else if f = "entrar" then
+        guardar("sinCuenta", "") : m.invitado = false : publicar()
+    else if f = "salir" then
+        if o.fuerza <> true and m.perfil <> invalid then sincronizar()
+        if o.fuerza <> true and m.sesion <> invalid and not (vacio(m.nuevosG) and vacio(m.nuevosV) and vacio(m.historial)) then
+            m.pendiente = true : publicar() : m.pendiente = false
+        else
+            if m.sesion <> invalid then nube("POST", "auth/v1/logout?scope=local", "")
+            guardar("addon", "") : cerrada("")
+        end if
+    else if f = "quitarLink" then
+        q = chr(34) : r = invalid
+        if m.sesion <> invalid then r = nube("POST", "rest/v1/rpc/save_addon", "{" + q + "p_link" + q + ":" + q + q + "}")
+        if r <> invalid and fallo(r) then
+            m.aviso = "No se pudo quitar el link de tu cuenta. " + tx(r.texto) : publicar()
+        else
+            guardar("addon", "") : guardar("addonDeCuenta", "") : escogeAddon() : publicar() : traeManifiesto()
+        end if
+    else if f = "manifiesto" then
+        traeManifiesto()
+    end if
+end sub
+function vacio(o as object) as boolean
+    return o.count() = 0
+end function
+sub cambio(ms as integer)
+    publicar() : conservar() : plan(ms)
+end sub
+
+' Lo que se ve desde las pantallas
+
+sub publicar()
+    lista_ = [] : seguir = [] : avances = {} : ya = {}
+    for each g in ordenados(m.gustan, "agregado")
+        if not g.borrado then lista_.push(g.titulo)
+    end for
+    m.ultimos = {} : series = 0 : n = 0
+    for each v in ordenados(m.vistos, "fecha")
+        if not v.borrado then
+            avances[v.video] = { p: v.posicion, d: v.dura, archivo: tx(v.archivo) }
+            if n < 20 then
+                n = n + 1 : series = series + (v.titulo.tipo = "series" ? 1 : -1)
+            end if
+            if not ya.doesExist(v.titulo.id) then
+                ya[v.titulo.id] = true : m.ultimos[v.titulo.id] = v
+                if v.posicion > 60 and v.posicion / v.dura < 0.93 and seguir.count() < 20 then seguir.push(v)
+            end if
+        end if
+    end for
+    ultimos = {}
+    for each k in m.ultimos
+        ultimos[k] = { episodio: m.ultimos[k].episodio, fin: m.ultimos[k].posicion / m.ultimos[k].dura >= 0.93, nombre: m.ultimos[k].titulo.nombre }
+    end for
+    m.top.avances = { videos: avances, titulos: ultimos }
+    perfiles = []
+    for each p in m.perfiles : perfiles.push(paraVer(p)) : end for
+    a = guardado("audio")
+    m.top.vista = { seq: m.seq, etapa: m.sesion = invalid and not m.invitado ? "entrar" : m.sesion <> invalid and m.perfil = invalid ? "perfiles" : "app", correo: m.sesion = invalid ? "" : m.sesion.correo, perfiles: perfiles, ultimo: m.ultimo, perfil: m.perfil = invalid ? invalid : paraVer(m.perfil), lista: lista_, seguir: seguir, masSeries: series > 0, aviso: m.aviso, falla: m.falla, qr: m.qr = invalid ? "" : m.qr.url, audio: a = "" ? "latino" : a, base: m.base, propio: guardado("addon") <> "", pendiente: m.pendiente = true }
+end sub
+function paraVer(p as object) as object
+    return { id: p.id, nombre: p.nombre, color: p.color, cara: p.cara, foto: tx(p.foto), gustos: p.gustos }
+end function
+function ordenados(o as object, por as string) as object
+    l = []
+    for each k in o : l.push(o[k]) : end for
+    l.sortBy(por, "r") : return l
+end function
+
+' Guardar aquí: el Roku solo da unos cuantos KB que sobreviven al apagarlo. Lo de la cuenta vive en la base de datos; aquí queda lo que falte por subir, y sin cuenta, lo más reciente
+
+function miArchivo() as string
+    return "biblioteca" + (m.perfil = invalid ? "" : left(m.perfil.id, 8))
+end function
+sub cargar()
+    m.gustan = {} : m.vistos = {} : m.nuevosG = {} : m.nuevosV = {} : m.historial = {} : o = leer(guardado(miArchivo()))
+    if o = invalid then return
+    for each x in li(o.g)
+        g = gustoDe(x)
+        if g <> invalid then
+            m.gustan[g.titulo.id] = g : m.nuevosG[g.titulo.id] = true
+        end if
+    end for
+    for each x in li(o.v)
+        v = vistoDe(x)
+        if v <> invalid then
+            m.vistos[v.video] = v : m.nuevosV[v.video] = true
+        end if
+    end for
+end sub
+sub conservar()
+    ' Hasta 9 mil letras; de más, se quedan las más nuevas
+    g = [] : v = [] : largo = 0
+    for each x in ordenados(m.vistos, "fecha")
+        if (m.perfil = invalid or m.nuevosV.doesExist(x.video)) and largo < 7000 then
+            s = vistoJson(corto(x), "") : v.push(s) : largo = largo + len(s)
+        end if
+    end for
+    for each x in ordenados(m.gustan, "agregado")
+        if (m.perfil = invalid or m.nuevosG.doesExist(x.titulo.id)) and largo < 9000 then
+            s = gustoJson(corto(x), "") : g.push(s) : largo = largo + len(s)
+        end if
+    end for
+    q = chr(34) : guardar(miArchivo(), g.count() + v.count() = 0 ? "" : "{" + q + "g" + q + ":[" + junta(g, ",") + "]," + q + "v" + q + ":[" + junta(v, ",") + "]}")
+end sub
+function corto(x as object) as object
+    o = {} : o.append(x) : t = {} : t.append(x.titulo) : t.texto = "" : t.reparto = [] : t.logo = "" : o.titulo = t
+    if x.episodio <> invalid then
+        e = {} : e.append(x.episodio) : e.texto = "" : o.episodio = e
+    end if
+    return o
+end function
+function gustoDe(o as dynamic) as dynamic
+    if aa(o) = invalid then return invalid
+    t = titulo(o.title)
+    if t = invalid or fecha(o.updated_at) = "" then return invalid
+    return { titulo: t, agregado: fecha(o.added_at), fecha: fecha(o.updated_at), borrado: si(o.deleted) }
+end function
+function vistoDe(o as dynamic) as dynamic
+    if aa(o) = invalid then return invalid
+    t = titulo(o.title)
+    if t = invalid or tx(o.video_id) = "" or fecha(o.updated_at) = "" or nm(o.duration) <= 0 then return invalid
+    return { video: tx(o.video_id), titulo: t, episodio: episodio(o.episode), posicion: nm(o.position), dura: nm(o.duration), fecha: fecha(o.updated_at), borrado: si(o.deleted), archivo: tx(o.title.file) }
+end function
+function gustoJson(g as object, p as string) as string
+    q = chr(34) : return "{" + q + "profile_id" + q + ":" + cj(p) + "," + q + "title_id" + q + ":" + cj(g.titulo.id) + "," + q + "title" + q + ":" + tituloJson(g.titulo) + "," + q + "added_at" + q + ":" + cj(g.agregado) + "," + q + "updated_at" + q + ":" + cj(g.fecha) + "," + q + "deleted" + q + ":" + cj(g.borrado) + "}"
+end function
+' En un envío de varios renglones todos deben traer las mismas columnas. El archivo que se estaba viendo va dentro del título
+function vistoJson(v as object, p as string) as string
+    t = tituloJson(v.titulo) : t = left(t, len(t) - 1) + campo("file", tx(v.archivo)) + "}" : q = chr(34) : return "{" + q + "profile_id" + q + ":" + cj(p) + "," + q + "video_id" + q + ":" + cj(v.video) + "," + q + "title" + q + ":" + t + "," + q + "episode" + q + ":" + episodioJson(v.episodio) + "," + q + "position" + q + ":" + cj(v.posicion) + "," + q + "duration" + q + ":" + cj(v.dura) + "," + q + "updated_at" + q + ":" + cj(v.fecha) + "," + q + "deleted" + q + ":" + cj(v.borrado) + "}"
+end function
+function vistaJson(w as object, p as string) as string
+    q = chr(34) : return "{" + q + "id" + q + ":" + cj(w.id) + "," + q + "profile_id" + q + ":" + cj(p) + "," + q + "video_id" + q + ":" + cj(w.video) + "," + q + "title" + q + ":" + tituloJson(w.titulo) + "," + q + "episode" + q + ":" + episodioJson(w.episodio) + "," + q + "started_at" + q + ":" + cj(w.empezo) + "," + q + "seconds" + q + ":" + cj(menor(172800, Int(w.segundos))) + "," + q + "device" + q + ":" + cj("Roku") + "}"
+end function
+
+' Addon
+
+sub escogeAddon()
+    a = guardado("addon")
+    if a = "" then a = guardado("compartido")
+    m.base = a = "" ? FABRICA() : a
+end sub
+sub traeManifiesto()
+    b = m.base : o = addon(b, "/manifest.json")
+    if fallo(o) then
+        m.top.manifiesto = { error: o.texto, nombre: "", estantes: [], videos: false } : return
+    end if
+    m.manif = manifiesto(o) : m.top.manifiesto = m.manif
+end sub
+sub traeCompartido()
+    r = nube("POST", "rest/v1/rpc/my_addons", "{}")
+    if fallo(r) then return ' sin conexión se queda como estaba
+    o = aa(leer(r.texto))
+    if o = invalid then return
+    mio = guardado("addon") : l = tx(o.own) : l = l = "" ? "" : addonLink(l) : c = tx(o.shared) : c = c = "" ? "" : addonLink(c) : antes = m.base
+    ' Tu link vive en tu cuenta: el de aquí se sube si la cuenta no tenía; si lo cambiaste o quitaste en otro aparato, aquí también
+    if l <> "" then
+        if l <> mio then guardar("addon", l)
+        guardar("addonDeCuenta", "1")
+    else if mio <> "" and guardado("addonDeCuenta") <> "" then
+        guardar("addon", "") : guardar("addonDeCuenta", "")
+    else if mio <> "" then
+        q = chr(34)
+        if not fallo(nube("POST", "rest/v1/rpc/save_addon", "{" + q + "p_link" + q + ":" + cj(mio) + "}")) then guardar("addonDeCuenta", "1")
+    end if
+    if c <> guardado("compartido") then guardar("compartido", c)
+    escogeAddon()
+    if m.base <> antes then
+        publicar() : traeManifiesto()
+    end if
+end sub
+
+' Para ti
+
+sub paraMi()
+    s = calcula() : k = cj(s)
+    if k = m.gustoAntes then return
+    m.gustoAntes = k : m.top.senales = s : hay_ = false
+    for each x in s.s
+        if x[2] > 0 then hay_ = true
+    end for
+    if not hay_ then
+        m.top.paraTi = nadaParaTi() : return
+    end if
+    o = paraTi(s, "")
+    if fallo(o) then
+        m.gustoAntes = ""
+        if m.top.paraTi = invalid then m.top.paraTi = nadaParaTi()
+        return
+    end if
+    ' El nombre de la fila sale de por qué se recomienda
+    l = []
+    for each b in o.porque
+        n = "" : u = m.ultimos[b.id]
+        if u <> invalid then
+            n = "Porque viste " + u.titulo.nombre
+        else if m.gustan[b.id] <> invalid and not m.gustan[b.id].borrado then
+            n = "Porque te gusta " + m.gustan[b.id].titulo.nombre
+        else if m.perfil <> invalid then
+            for each t in m.perfil.gustos
+                if t.id = b.id then n = "Porque te gusta " + t.nombre
+            end for
+        end if
+        if n <> "" and b.titulos.count() > 0 then l.push({ nombre: n, titulos: b.titulos })
+    end for
+    o.porque = l : m.top.paraTi = o
+end sub
+' Lo que más pesa va primero; lo de hace meses pesa menos
+function calcula() as object
+    o = {} : conoce = {} : series = {}
+    for each k in m.gustan
+        g = m.gustan[k]
+        if not g.borrado then
+            suma(o, g.titulo, 3 * fresco(g.fecha)) : conoce[g.titulo.id] = true
+        end if
+    end for
+    for each k in m.vistos
+        v = m.vistos[k]
+        if not v.borrado then
+            if v.posicion > 60 then conoce[v.titulo.id] = true
+            if series[v.titulo.id] = invalid then series[v.titulo.id] = 0
+            if v.posicion / v.dura >= 0.93 then series[v.titulo.id] = series[v.titulo.id] + 1
+        end if
+    end for
+    for each k in m.ultimos
+        v = m.ultimos[k] : n = series[k] : f = v.posicion / v.dura : w = 0
+        if v.titulo.tipo = "series" then
+            w = n > 0 ? menor(4, 1.2 + 0.4 * n) : f > 0.5 ? 0.8 : 0
+        else
+            w = n > 0 ? 2.5 : f > 0.3 ? 1.2 : 0
+        end if
+        if n = 0 and f < 0.12 and v.posicion > 60 and dias(v.fecha) > 10 and (m.gustan[k] = invalid or m.gustan[k].borrado) then w = -1
+        if w > 0 then w = w * fresco(v.fecha)
+        if w <> 0 then suma(o, v.titulo, w)
+    end for
+    if m.perfil <> invalid then
+        w = o.count() >= 8 ? 1.2 : 3
+        for each t in m.perfil.gustos
+            suma(o, t, w) : conoce[t.id] = true
+        end for
+    end if
+    l = ordenados(o, "peso") : s = []
+    for each x in parte(l, 0, 30)
+        if abs(x.peso) > 0.05 then s.push([x.id, x.tipo, Int(x.peso * 100 + 0.5) / 100])
+    end for
+    c = [] : for each k in conoce : c.push(k) : end for
+    c.sort() : return { s: s, x: c }
+end function
+sub suma(o as object, t as object, w as float)
+    if left(t.id, 2) <> "tt" and left(t.id, 5) <> "tmdb:" then return
+    if o[t.id] = invalid then o[t.id] = { id: t.id, tipo: t.tipo, peso: 0 }
+    o[t.id].peso = o[t.id].peso + w
+end sub
+function fresco(s as string) as float
+    return 0.4 + 0.6 * 2 ^ (-mayor(0, dias(s)) / 60)
+end function
+
+' La base de datos. La clave es la pública: los permisos los cuida ella
+
+function nube(metodo as string, camino as string, cuerpo = "" as string, prefiere = "" as string, conSesion = true as boolean) as object
+    for vuelta = 0 to 1
+        c = { apikey: PUBLICA() }
+        if conSesion then
+            if m.sesion = invalid then return problema("sesion", "Tu sesión se cerró. Vuelve a entrar con tu teléfono.")
+            if m.sesion.vence < CreateObject("roDateTime").asSeconds() + 60 then
+                r = renovar()
+                if fallo(r) then return r
+            end if
+            c["Authorization"] = "Bearer " + m.sesion.acceso
+        end if
+        if cuerpo <> "" then c["Content-Type"] = "application/json"
+        if prefiere <> "" then c["Prefer"] = prefiere
+        r = red(CASA() + camino, { metodo: metodo, cuerpo: cuerpo, cabeceras: c })
+        if r.codigo >= 200 and r.codigo < 300 then return r
+        if r.codigo = 0 then return sinRed()
+        if r.codigo = 401 and conSesion and vuelta = 0 then
+            x = renovar() ' el permiso venció antes de tiempo
+            if fallo(x) then return x
+        else
+            o = aa(leer(r.texto)) : k = o = invalid ? "" : tx(o.error_code)
+            if k = "qr_expired" or k = "qr_bad" then return problema("qrVencido", "Ese código ya venció.")
+            if r.codigo = 429 then return problema("servidor", "Demasiados intentos. Espera un momento.", "429")
+            return problema("servidor", "Tu cuenta no respondió bien (" + r.codigo.toStr() + "). Intenta en un momento.", r.codigo.toStr() + " " + k + " " + (o = invalid ? "" : tx(o.msg) + " " + tx(o.message)))
+        end if
+    end for
+    return problema("sesion", "Tu sesión se cerró. Vuelve a entrar con tu teléfono.")
+end function
+function renovar() as object
+    r = nube("POST", "auth/v1/token?grant_type=refresh_token", "{" + chr(34) + "refresh_token" + chr(34) + ":" + cj(m.sesion.refresco) + "}", "", false)
+    if fallo(r) then
+        n = left(r.detalle, 3)
+        if n = "400" or n = "401" or n = "403" then
+            cerrada("Tu sesión se cerró. Vuelve a entrar con tu teléfono.") : return problema("sesion", "Tu sesión se cerró. Vuelve a entrar con tu teléfono.")
+        end if
+        return r
+    end if
+    if not ponSesion(r.texto) then return problema("datos", "Tu cuenta mandó datos que la app no entiende.")
+    return { bien: true }
+end function
+function ponSesion(s as string) as boolean
+    o = aa(leer(s))
+    if o = invalid or tx(o.access_token) = "" or tx(o.refresh_token) = "" then return false
+    u = aa(o.user) : n = nm(o.expires_in)
+    m.sesion = { acceso: tx(o.access_token), refresco: tx(o.refresh_token), vence: CreateObject("roDateTime").asSeconds() + Int(n > 0 ? n : 3600), correo: u = invalid ? "" : tx(u.email) }
+    guardar("sesion", cj(m.sesion)) : return true
+end function
+' La cerraron o venció: el link compartido no se queda aquí
+sub cerrada(aviso as string)
+    guardar("sesion", "") : guardar("perfil", "") : guardar("compartido", "")
+    if guardado("addonDeCuenta") <> "" then guardar("addon", "")
+    guardar("addonDeCuenta", "")
+    for each p in m.perfiles : guardar("biblioteca" + left(p.id, 8), "") : end for
+    if m.perfil <> invalid then guardar(miArchivo(), "")
+    m.sesion = invalid : m.perfil = invalid : m.perfiles = [] : m.plan = -1 : m.visto = -1000000 : m.aviso = aviso : m.falla = "" : m.gustoAntes = "" : m.top.paraTi = invalid : cargar() : escogeAddon() : publicar() : traeManifiesto()
+end sub
+
+' Entrar con el teléfono
+
+sub empiezaQr()
+    m.qr = invalid : m.falla = "" : publicar() : t = billete()
+    r = nube("POST", "functions/v1/qr", "{" + chr(34) + "action" + chr(34) + ":" + cj("start") + "," + chr(34) + "code" + chr(34) + ":" + cj(t.codigo) + "," + chr(34) + "secret" + chr(34) + ":" + cj(t.secreto) + "," + chr(34) + "kind" + chr(34) + ":" + cj("Tele") + "}", "", false)
+    if fallo(r) then
+        m.falla = r.texto : publicar() : return
+    end if
+    t.pregunta = m.reloj.totalMilliseconds() + 2000 : t.vence = m.reloj.totalMilliseconds() + 270000 : m.qr = t : publicar()
+end sub
+sub preguntaQr()
+    t = m.qr : t.pregunta = m.reloj.totalMilliseconds() + 2000
+    if m.reloj.totalMilliseconds() > t.vence then
+        empiezaQr() : return ' se cambia antes de que venza
+    end if
+    q = chr(34) : r = nube("POST", "functions/v1/qr", "{" + q + "action" + q + ":" + cj("claim") + "," + q + "code" + q + ":" + cj(t.codigo) + "," + q + "secret" + q + ":" + cj(t.secreto) + "}", "", false)
+    if fallo(r) then
+        if r.que = "qrVencido" then
+            empiezaQr()
+        else if r.que <> "sinRed" then
+            m.qr = invalid : m.falla = r.texto : publicar()
+        end if
+        return
+    end if
+    o = aa(leer(r.texto))
+    if o = invalid or tx(o.token) = "" then return
+    m.qr = invalid : r = nube("POST", "auth/v1/verify", "{" + q + "type" + q + ":" + cj("magiclink") + "," + q + "token_hash" + q + ":" + cj(tx(o.token)) + "}", "", false)
+    if fallo(r) or not ponSesion(r.texto) then
+        empiezaQr() : return
+    end if
+    if tx(o.box) <> "" then
+        l = addonLink(abrirCaja(t, tx(o.box)))
+        if l <> "" then guardar("addon", l)
+    end if
+    yaEntro()
+end sub
+sub yaEntro()
+    guardar("sinCuenta", "") : m.invitado = false : m.perfil = invalid : m.aviso = "" : m.falla = "" : cargar() : escogeAddon() : avisar(true)
+    if m.sesion = invalid then return
+    publicar() : traeCompartido() : traePerfiles() : traeManifiesto()
+end sub
+' Avisa que este aparato sigue en uso
+sub avisar(fuerza = false as boolean)
+    if m.sesion = invalid or (not fuerza and m.reloj.totalMilliseconds() - m.visto < 600000) then return
+    d = CreateObject("roDeviceInfo") : id = guardado("aparato")
+    if id = "" then
+        id = lcase(d.getRandomUUID()) : guardar("aparato", id)
+    end if
+    v = d.getOSVersion() : q = chr(34) : c = "{" + q + "p_id" + q + ":" + cj(id) + "," + q + "p_kind" + q + ":" + cj("Roku") + "," + q + "p_system" + q + ":" + cj("Roku OS " + tx(v.major) + "." + tx(v.minor)) + "," + q + "p_app" + q + ":" + cj(VERSION())
+    if m.perfil <> invalid then c = c + "," + q + "p_profile" + q + ":" + cj(m.perfil.id)
+    r = nube("POST", "rest/v1/rpc/touch_device", c + "}")
+    if not fallo(r) then
+        m.visto = m.reloj.totalMilliseconds()
+    else if instr(1, r.detalle, "device_blocked") > 0 then
+        guardar("addon", "") : cerrada("Este Roku está bloqueado en Luneta. Pídele a quien te invitó que lo desbloquee.")
+    else if instr(1, r.detalle, "session_closed") > 0 then
+        cerrada("Tu sesión se cerró. Vuelve a entrar con tu teléfono.")
+    end if
+end sub
+
+' Perfiles
+
+function perfilDe(o as dynamic) as dynamic
+    if aa(o) = invalid or tx(o.id) = "" then return invalid
+    g = titulos(o.tastes) : c = aa(o.avatar)
+    ' Lo que se guarda en el Roku va sin la foto: ahí caben muy pocas letras
+    f = fotoDe(o) : o.delete("photo")
+    return { id: tx(o.id), nombre: tx(o.name), color: Int(nm(o.color)), gustos: g, cara: c, foto: f, crudo: o }
+end function
+' La foto llega escrita dentro del perfil: se deja en un archivo para poder dibujarla
+function fotoDe(o as object) as string
+    s = tx(o.photo)
+    if left(s, 23) <> "data:image/jpeg;base64," then return ""
+    b = CreateObject("roByteArray") : b.fromBase64String(mid(s, 24))
+    if b.count() < 100 then return ""
+    f = "tmp:/foto-" + left(tx(o.id), 8) + "-" + b.getCRC32().toStr().replace("-", "n") + ".jpg"
+    if not CreateObject("roFileSystem").exists(f) then b.writeFile(f)
+    return f
+end function
+sub guardaPerfil(o as object)
+    q = chr(34) : r = { bien: true } : p = o.perfil : id = tx(p.id) : cara = p.cara = invalid ? "null" : cj(p.cara)
+    if id = "" then
+        id = lcase(CreateObject("roDeviceInfo").getRandomUUID()) : r = nube("POST", "rest/v1/profiles", "{" + q + "id" + q + ":" + cj(id) + "," + q + "name" + q + ":" + cj(p.nombre) + "," + q + "color" + q + ":" + p.color.toStr() + "}", "return=minimal")
+        if fallo(r) and instr(1, r.detalle, "profile_limit") > 0 then r.texto = "Puedes tener hasta 6 perfiles."
+    end if
+    if not fallo(r) then r = nube("PATCH", "rest/v1/profiles?id=eq." + id, "{" + q + "name" + q + ":" + cj(p.nombre) + "," + q + "color" + q + ":" + p.color.toStr() + "," + q + "avatar" + q + ":" + cara + (p.sinFoto = true ? "," + q + "photo" + q + ":null" : "") + "}", "return=minimal")
+    if not fallo(r) then traePerfiles()
+    m.top.hecho = { bien: not fallo(r), texto: fallo(r) ? r.texto : "" }
+end sub
+sub traePerfiles()
+    r = nube("GET", "rest/v1/profiles?select=id,name,color,tastes,avatar,photo&order=created_at,id")
+    if fallo(r) then
+        m.falla = r.texto : publicar() : return
+    end if
+    m.perfiles = [] : m.falla = "" : esta = false
+    for each x in li(leer(r.texto))
+        p = perfilDe(x)
+        if p <> invalid then
+            m.perfiles.push(p)
+            if m.perfil <> invalid and m.perfil.id = p.id then
+                esta = true
+                if cj(p.crudo) <> cj(m.perfil.crudo) then guardar("perfil", cj(p.crudo))
+                m.perfil = p
+            end if
+        end if
+    end for
+    if m.perfil <> invalid and not esta then
+        guardar(miArchivo(), "") : m.perfil = invalid : guardar("perfil", "") : cargar()
+    end if
+    publicar()
+end sub
+
+' Sincronizar: baja lo nuevo, lo junta con lo de aquí y sube lo que falte
+
+sub sincronizar()
+    if m.sesion = invalid or m.perfil = invalid then return
+    traePerfiles()
+    if m.sesion = invalid or m.perfil = invalid then return
+    avisar()
+    if m.sesion = invalid then return
+    traeCompartido() : p = m.perfil.id
+    if m.desde = invalid or m.deQuien <> p then
+        m.desde = "" : m.deQuien = p
+    end if
+    mayorFecha = m.desde
+    for each t in [["likes", "title_id"], ["progress", "video_id"]]
+        n = 0
+        while true
+            c = "rest/v1/" + t[0] + "?select=*&profile_id=eq." + p + "&order=synced_at," + t[1] + "&limit=200&offset=" + n.toStr()
+            if m.desde <> "" then c = c + "&synced_at=gte." + haceSegundos(m.desde, 30) ' medio minuto de más, por si dos aparatos guardaron a la vez
+            r = nube("GET", c)
+            if fallo(r) then
+                m.falla = r.texto : publicar() : return
+            end if
+            l = li(leer(r.texto))
+            for each x in l
+                mayorFecha = mayor(mayorFecha, fecha(x.synced_at))
+                ' En cada título gana el cambio más reciente
+                if t[0] = "likes" then
+                    g = gustoDe(x)
+                    if g <> invalid and (m.gustan[g.titulo.id] = invalid or g.fecha > m.gustan[g.titulo.id].fecha) then
+                        m.gustan[g.titulo.id] = g : m.nuevosG.delete(g.titulo.id)
+                    end if
+                else
+                    v = vistoDe(x)
+                    if v <> invalid and (m.vistos[v.video] = invalid or v.fecha > m.vistos[v.video].fecha) then
+                        m.vistos[v.video] = v : m.nuevosV.delete(v.video)
+                    end if
+                end if
+            end for
+            n = n + l.count()
+            if l.count() < 200 then exit while
+        end while
+    end for
+    m.desde = mayorFecha : g = [] : v = [] : h = []
+    for each k in m.nuevosG : g.push(gustoJson(m.gustan[k], p)) : end for
+    for each k in m.nuevosV : v.push(vistoJson(m.vistos[k], p)) : end for
+    for each k in m.historial : h.push(vistaJson(m.historial[k], p)) : end for
+    if subir("likes", "profile_id,title_id", g) and subir("progress", "profile_id,video_id", v) and subir("history", "id", h) then
+        m.nuevosG = {} : m.nuevosV = {} : m.historial = {} : m.falla = ""
+    end if
+    conservar() : publicar() : paraMi()
+end sub
+function subir(tabla as string, llaves as string, l as object) as boolean
+    if l.count() = 0 then return true
+    c = "rest/v1/" + tabla + "?on_conflict=" + llaves : pre = "resolution=merge-duplicates,return=minimal" : r = nube("POST", c, "[" + junta(l, ",") + "]", pre)
+    if not fallo(r) then return true
+    if left(r.detalle, 3) = "400" and l.count() > 1 then
+        ' un renglón que la base no acepta no debe detener a los demás
+        for each x in l
+            r = nube("POST", c, "[" + x + "]", pre)
+            if fallo(r) and left(r.detalle, 3) <> "400" then
+                m.falla = r.texto : return false
+            end if
+        end for
+        return true
+    end if
+    if left(r.detalle, 3) = "400" then return true
+    m.falla = r.texto : return false
+end function

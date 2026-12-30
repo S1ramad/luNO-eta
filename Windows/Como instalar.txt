@@ -1,0 +1,24 @@
+LUNETA PARA WINDOWS  ·  versión 0.8
+
+Necesitas Windows 10 u 11 de 64 bits.
+
+INSTALAR
+1. Abre Luneta-Windows.exe con doble clic.
+2. Windows va a decir que protegió tu PC. Pica "Más información" y luego "Ejecutar de todas formas".
+3. Al terminar pica "Abrir Luneta". Queda en el escritorio y en el menú Inicio.
+
+Sale ese aviso porque el programa no está firmado. Hazlo solo si te lo pasó Kevin.
+
+ENTRAR
+Usa tu correo y contraseña de Luneta. Si vas a usar tu propio link, pégalo en Ajustes.
+
+TECLAS MIENTRAS VES ALGO
+Espacio: pausa        Flechas izquierda y derecha: 10 segundos
+Flechas arriba y abajo, o la rueda del mouse: volumen        M: sin sonido
+F o doble clic: pantalla completa        N: siguiente episodio        Esc: salir
+
+ACTUALIZAR
+Cierra Luneta y abre el instalador nuevo. Tus cosas se quedan.
+
+QUITAR
+Configuración > Aplicaciones > Luneta > Desinstalar.

@@ -1,0 +1,24 @@
+' Una pregunta encima de la pantalla.
+sub init()
+    r = m.top.createChild("Rectangle") : r.setFields({ width: 1920, height: 1080, color: "0x000000A0" }) : m.g = m.top.createChild("Group")
+end sub
+sub arma()
+    c = m.top.config : vaciar(m.g) : f = caja(m.g, "r52", 0, 0, 840, 100, "0x1B1E2BFF") : t = letrero(m.g, c.titulo, 52, 48, 40, "bold", "0xFFFFFFFF", 736, 2) : t.horizAlign = "center" : y = 48 + t.boundingRect().height
+    if tx(c.texto) <> "" then
+        x = letrero(m.g, c.texto, 52, y + 20, 28, "regular", SUAVE(), 736, 6) : x.horizAlign = "center" : y = y + 20 + x.boundingRect().height
+    end if
+    l = [] : for each q in c.lineas
+        q.centro = true : l.push(q)
+    end for
+    m.l = m.g.createChild("Lista") : m.l.setFields({ translation: [52, y + 34], ancho: 736, alto: l.count() * 98, paso: 98, barras: true }) : m.l.lineas = l : m.l.indice = c.indice = invalid ? 0 : c.indice : m.l.observeField("elegida", "elegida") : h = y + 34 + l.count() * 98 + 34 : f.height = h : m.g.translation = [540, (1080 - h) / 2]
+end sub
+sub elegida(e as object)
+    a = e.getData().accion : m.top.accion = { que: "cierra", despues: a }
+end sub
+function tomaFoco() as boolean
+    m.l.setFocus(true) : return true
+end function
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if baja and k = "back" then m.top.accion = { que: "cierra" }
+    return true
+end function

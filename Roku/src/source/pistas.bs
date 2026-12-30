@@ -1,0 +1,282 @@
+' Escoge y nombra pistas de audio y subtítulos: solo español, inglés y el idioma original.
+
+function plano(s as dynamic) as string
+    r = lcase(tx(s))
+    for each p in [["á", "a"], ["é", "e"], ["í", "i"], ["ó", "o"], ["ú", "u"], ["ü", "u"], ["ñ", "n"], ["Á", "a"], ["É", "e"], ["Í", "i"], ["Ó", "o"], ["Ú", "u"], ["Ñ", "n"], ["ê", "e"], ["ç", "c"]]
+        r = r.replace(p[0], p[1])
+    end for
+    return r
+end function
+function hay(patron as string, s as string) as boolean
+    return CreateObject("roRegex", patron, "").isMatch(s)
+end function
+function LENGUAS() as object
+    return [["es", "Español", "spa esp spanish espanol castellano castilian latino latam"], ["en", "Inglés", "eng english ingles"], ["ja", "Japonés", "jpn jap japanese japones"], ["ko", "Coreano", "kor korean coreano"], ["fr", "Francés", "fre fra french frances"], ["pt", "Portugués", "por portuguese portugues"], ["de", "Alemán", "ger deu german aleman"], ["it", "Italiano", "ita italian italiano"], ["zh", "Chino", "chi zho chinese chino mandarin cantonese cn"], ["ru", "Ruso", "rus russian ruso"], ["hi", "Hindi", "hin hindi"], ["tr", "Turco", "tur turkish turco"], ["sv", "Sueco", "swe swedish sueco"], ["da", "Danés", "dan danish danes"], ["no", "Noruego", "nor nob norwegian noruego"], ["pl", "Polaco", "pol polish polaco"], ["th", "Tailandés", "tha thai tailandes"], ["ar", "Árabe", "ara arabic arabe"], ["nl", "Neerlandés", "dut nld dutch"]]
+end function
+' Una pista es { id, nombre, codigo }
+function idioma(p as object) as string
+    l = LENGUAS() : c = plano(p.codigo)
+    if c <> "" then
+        c = c.split("-")[0].split("_")[0]
+        for each t in l
+            if t[0] = c or instr(1, " " + t[2] + " ", " " + c + " ") > 0 then return t[0]
+        end for
+    end if
+    for each w in CreateObject("roRegex", "[^a-z]+", "").split(plano(p.nombre))
+        if len(w) > 2 then
+            for each t in l
+                if instr(1, " " + t[2] + " ", " " + w + " ") > 0 then return t[0]
+            end for
+        end if
+    end for
+    return ""
+end function
+' 2: latino; 1: no dice; 0: de España
+function deDonde(p as object) as integer
+    n = plano(p.nombre).replace("castilian", "") : c = plano(p.codigo)
+    if hay("(419|-mx)$", c) or hay("latin|latam|\blat\b|mexic", n) then return 2
+    if hay("-es$", c) or hay("castellano|espana|spain|europe", n) then return 0
+    return 1
+end function
+function ordenar(todas as object, conserva as string, estricto as boolean) as object
+    ' Si no hay ninguna conocida quedan todas numeradas, o con estricto solo las que no dicen su idioma
+    c = [] : tipos = {}
+    for each p in todas
+        l = idioma(p)
+        if l = "es" or l = "en" or (l <> "" and l = conserva) then
+            c.push([p, l])
+            if l = "es" then tipos[deDonde(p).toStr()] = true
+        end if
+    end for
+    o = []
+    if c.count() = 0 then
+        l = []
+        for each p in todas
+            if not estricto or idioma(p) = "" then l.push(p)
+        end for
+        for i = 0 to l.count() - 1
+            o.push({ id: l[i].id, nombre: l.count() = 1 ? "Única pista" : "Pista " + (i + 1).toStr() })
+        end for
+        return o
+    end if
+    usados = {}
+    for each x in c
+        n = ""
+        for each t in LENGUAS()
+            if t[0] = x[1] then n = t[1]
+        end for
+        if x[1] = "es" and tipos.count() > 1 then n = n + [" de España", "", " latino"][deDonde(x[0])]
+        q = plano(x[0].nombre)
+        if hay("coment|comment", q) then
+            n = n + " (comentarios)"
+        else if hay("audio ?desc|descrip", q) then
+            n = n + " (audiodescripción)"
+        else if hay("forced|forzad", q) then
+            n = n + " (forzados)"
+        else if hay("\bsdh\b|sordos|hearing", q) then
+            n = n + " (para sordos)"
+        end if
+        usados[n] = usados.doesExist(n) ? usados[n] + 1 : 1
+        o.push({ id: x[0].id, nombre: usados[n] > 1 ? n + " " + usados[n].toStr() : n })
+    end for
+    return o
+end function
+' En español gana siempre el latino, luego el que no dice de dónde es y al final el de España
+function mejorEspanol(l as object, sinForzados as boolean) as dynamic
+    r = invalid : n = -1
+    for each p in l
+        if idioma(p) = "es" and not (sinForzados and hay("forced|forzad", plano(p.nombre))) and deDonde(p) > n then
+            r = p.id : n = deDonde(p)
+        end if
+    end for
+    return r
+end function
+function mejorAudio(l as object, prefiere as string, original as string) as dynamic
+    m_ = []
+    for each p in l
+        if not hay("coment|comment|audio ?desc|descrip", plano(p.nombre)) then m_.push(p)
+    end for
+    es = mejorEspanol(m_, false) : orden = prefiere = "ingles" ? ["en", original, "es"] : prefiere = "original" ? [original, "en", "es"] : ["es", original, "en"]
+    for each c in orden
+        if c = "es" then
+            if es <> invalid then return es
+        else if c <> "" then
+            for each p in m_
+                if idioma(p) = c then return p.id
+            end for
+        end if
+    end for
+    return invalid
+end function
+' La que se abre sola: primero el idioma y, en ese idioma, la mejor calidad. 4K Latino, 1080p Latino, 4K Inglés, 1080p Inglés. Si en Ajustes escogiste otro audio, el inglés va antes
+function mejorVersion(v as object, prefiere as string) as integer
+    elige = -1 : mejor = -1000 : latino = prefiere = "latino"
+    for i = 0 to v.count() - 1
+        n = lcase(v[i].nombre) : voz = 1 : t = 0
+        if v[i].latino then
+            voz = latino ? 4 : 2
+        else if instr(1, n, "ingl") > 0 or instr(1, n, "english") > 0 then
+            voz = latino ? 3 : 4
+        else if instr(1, n, "varios") > 0 then
+            voz = latino ? 2 : 3
+        end if
+        if instr(1, n, "4k") > 0 or instr(1, n, "2160") > 0 then
+            t = 4
+        else if instr(1, n, "2k") > 0 or instr(1, n, "1440") > 0 then
+            t = 3
+        else if instr(1, n, "1080") > 0 then
+            t = 2
+        else if instr(1, n, "720") > 0 then
+            t = 1
+        end if
+        if v[i].duda = true then t = t - 100 ' se llama igual que otro título y el archivo no dice cuál es
+        if voz * 10 + t > mejor then
+            mejor = voz * 10 + t : elige = i
+        end if
+    end for
+    return elige
+end function
+
+' Lo que ya había más lo que salió al buscar otra vez, latino primero
+function juntaVersiones(viejas as object, nuevas as object) as object
+    o = [[], [], [], [], []] : ya = {} : r = []
+    for each l in [nuevas, viejas]
+        for each v in l
+            k = v.nombre + "|" + v.clave + "|" + v.peso
+            if not ya.doesExist(k) then
+                ya[k] = true : n = lcase(v.nombre) : i = 4
+                if instr(1, n, "ingl") > 0 then i = 3
+                if instr(1, n, "castellano") > 0 then i = 2
+                if instr(1, n, "varios") > 0 then i = 1
+                if v.latino then i = 0
+                o[i].push(v)
+            end if
+        end for
+    end for
+    for each l in o : r.append(l) : end for
+    return r
+end function
+
+' OpenSubtitles
+
+function bolsa(s as string) as object
+    o = {}
+    for each w in CreateObject("roRegex", "[\s._\-\[\](){}+,:;'!?&/]+", "").split(lcase(s))
+        if w <> "" then o[w] = true
+    end for
+    return o
+end function
+function origen(s as string) as string
+    w = bolsa(s)
+    for each p in [["web", "web webrip webdl hmax amzn nf dsnp"], ["bluray", "bluray bdrip brrip remux bdremux uhd"], ["dvd", "dvd dvdrip"], ["tv", "hdtv dsr"]]
+        for each x in p[1].split(" ")
+            if w.doesExist(x) then return p[0]
+        end for
+        if p[0] = "bluray" and instr(1, lcase(s), "blu-ray") > 0 then return "bluray"
+    end for
+    return ""
+end function
+function buscaSubs(tipo as string, id as string, archivo as string) as object
+    if left(id, 2) <> "tt" then return []
+    r = red("https://opensubtitles-v3.strem.io/subtitles/" + tipo + "/" + esc(id) + ".json") : o = leer(r.codigo = 200 ? r.texto : "")
+    if aa(o) = invalid then return problema("servidor", "No se pudieron cargar")
+    es = [] : en = [] : f = bolsa(archivo) : fa = origen(archivo) : ya = {}
+    for each s in li(o.subtitles)
+        u = tx(s.url) : l = tx(s.lang)
+        if u <> "" and not ya.doesExist(u) and instr(1, " spa spl es eng en ", " " + l + " ") > 0 then
+            ya[u] = true : nombre = tx(s.subtitleFileName) + " " + tx(s.movieReleaseName) : p = plano(nombre) : esp = left(l, 2) <> "en"
+            lat = esp and (l = "spl" or hay("latin|latam|es-419|es-mx|(^|[ ._\-\[(])lat([ ._\-\])]|$)", p)) : n = 0
+            ' Mismo grupo y mismo origen suelen estar en sincronía
+            if tx(s.releaseGroup) <> "" and f.doesExist(lcase(tx(s.releaseGroup))) then n = n + 60
+            so = origen(tx(s.releaseFormat) + " " + nombre)
+            if fa <> "" and so <> "" then n = n + (fa = so ? 35 : -10)
+            k = 0
+            for each w in bolsa(nombre)
+                if f.doesExist(w) then k = k + 1
+            end for
+            n = n + menor(30, k * 3)
+            if lat then
+                n = n + 45
+            else if hay("castellano|espana|spain|es-es|european", p) then
+                n = n - 15
+            end if
+            if hay("forced|forzad", p) then n = n - 200 ' solo traducen letreros
+            h = { id: u, url: u, espanol: esp, nombre: lat ? "Español latino" : esp ? "Español" : "Inglés", orden: -n }
+            if esp then es.push(h) else en.push(h)
+        end if
+    end for
+    es.sortBy("orden") : en.sortBy("orden") : l = parte(es, 0, 8) : l.append(parte(en, 0, 3)) : return l
+end function
+' Muchos subtítulos en español vienen en el código viejo de Windows, no en UTF-8
+function textoDe(f as string) as string
+    b = CreateObject("roByteArray") : b.readFile(f) : n = b.count() : i = 0 : bien = true
+    while i < n and bien
+        c = b[i] : k = c < 128 ? 0 : c >= 194 and c < 224 ? 1 : c >= 224 and c < 240 ? 2 : c >= 240 and c < 245 ? 3 : -1
+        if k < 0 or i + k >= n then
+            bien = k = 0
+        else
+            for j = 1 to k
+                if b[i + j] < 128 or b[i + j] > 191 then bien = false
+            end for
+        end if
+        i = i + 1 + mayor(0, k)
+    end while
+    if bien then return b.toAsciiString()
+    o = CreateObject("roByteArray")
+    for each c in b
+        if c < 128 then
+            o.push(c)
+        else if c >= 160 then
+            o.push(c < 192 ? 194 : 195) : o.push(c < 192 ? c : c - 64)
+        else if c = 145 or c = 146 then
+            o.push(39)
+        else if c = 147 or c = 148 then
+            o.push(34)
+        else if c = 133 then
+            o.push(46) : o.push(46) : o.push(46)
+        else
+            o.push(45)
+        end if
+    end for
+    return o.toAsciiString()
+end function
+function tiempo(s as string) as double
+    p = s.trim().split(" ")[0].replace(",", ".").split(":")
+    if p.count() < 2 or p.count() > 3 then return -1
+    t = 0#
+    for each x in p
+        t = t * 60 + val(x)
+    end for
+    return t
+end function
+' Entiende SRT y VTT, y limpia etiquetas de formato
+function lineas(url as string) as object
+    f = "tmp:/s" + rnd(1000000).toStr() + ".srt" : r = red(url, { archivo: f, espera: 20000 })
+    if r.codigo <> 200 then return []
+    l = textoDe(f).replace(chr(13), "").split(chr(10)) : deleteFile(f)
+    quita = CreateObject("roRegex", "<[^>]+>|\{\\[^}]*\}", "") : anuncio = CreateObject("roRegex", "opensubtitles|osdb\.link|subdivx|www\.[a-z0-9\-]+\.(com|org|net)", "i") : o = [] : i = 0 : n = l.count()
+    while i < n
+        p = l[i].split("-->") : i = i + 1
+        if p.count() = 2 then
+            a = tiempo(p[0]) : b = tiempo(p[1]) : s = ""
+            while i < n and l[i].trim() <> ""
+                if instr(1, l[i], "-->") > 0 then exit while
+                s = s + (s = "" ? "" : chr(10)) + l[i].trim() : i = i + 1
+            end while
+            s = quita.replaceAll(s, "").replace("&amp;", "&").replace("&nbsp;", " ").trim()
+            if b > a and a >= 0 and s <> "" and not anuncio.isMatch(s) then o.push({ a: a, b: b, t: s })
+        end if
+    end while
+    o.sortBy("a") : return o
+end function
+' Los que traen muy pocas líneas solo traducen letreros
+function primerCompleto(l as object, tipo as string) as object
+    n = 0
+    for each h in l
+        if h.espanol and n < 5 then
+            n = n + 1 : c = lineas(h.url)
+            if c.count() >= (tipo = "movie" ? 200 : 90) then return { id: h.id, lineas: c }
+        end if
+    end for
+    return problema("datos", "")
+end function

@@ -1,0 +1,87 @@
+' Todas las medidas de las filas son múltiplos de 3: en un Roku de 720p se multiplican por 2/3 y así no quedan rayas en las orillas.
+' Una pantalla con cabeza arriba y filas debajo. Al bajar a las filas, la cabeza se va y la fila escogida queda arriba.
+sub hazFilas(altoCabeza as float)
+    m.alto = altoCabeza : m.todo = m.top.createChild("Group") : m.cabeza = m.todo.createChild("Group") : m.zona = "cabeza"
+    m.lista = m.todo.createChild("RowList") : m.raiz = CreateObject("roSGNode", "ContentNode")
+    m.lista.setFields({ translation: [0, altoCabeza], itemComponentName: "Tarjeta", itemSize: [1920, 360], numRows: 3, drawFocusFeedbackOnTop: true, focusBitmapUri: "pkg:/imagenes/marco.9.png", vertFocusAnimationStyle: "fixedFocus", rowFocusAnimationStyle: "floatingFocus", focusXOffset: [111], showRowLabel: [true], rowLabelOffset: [[111, 18]], rowLabelColor: "0xFFFFFFFF", rowLabelFont: fuente(36, "bold"), rowItemSpacing: [[30, 0]], content: m.raiz })
+    m.lista.observeField("rowItemSelected", "filaElegida") : m.lista.observeField("rowItemFocused", "filaVista")
+    m.sube = m.top.createChild("Animation") : m.sube.setFields({ duration: 0.2, easeFunction: "outCubic" }) : m.mov = m.sube.createChild("Vector2DFieldInterpolator") : m.todo.id = "todo" : m.mov.setFields({ fieldToInterp: "todo.translation", key: [0, 1] })
+end sub
+function MEDIDAS() as object
+    return { poster: [240, 360], ancho: [426, 378], seguir: [426, 324], genero: [240, 360], cara: [195, 294], version: [300, 102], pastilla: [240, 81] }
+end function
+' Cada medida que cambia obliga al Roku a acomodar todo otra vez: solo se mandan las que de veras cambiaron.
+' Se dan todas de una vez porque a las que falten el Roku les pone otro alto
+sub midelas()
+    s = [] : h = [] : e = [] : r = [] : k = "" : n = m.raiz.getChildCount() : M_ = MEDIDAS()
+    if n = 0 then return
+    f = []
+    for i = 0 to n - 1 : x = m.raiz.getChild(i) : f.push({ c: x.clase, t: x.title <> "" }) : end for
+    while f.count() < 40 : f.push({ c: f[n - 1].c, t: f[n - 1].t }) : end while
+    for i = 0 to 39
+        t = M_[f[i].c] : s.push(t) : h.push(t[1]) : r.push(f[i].t) : sig = i < 39 and f[i + 1].t ? 93 : 33 : e.push(sig) : k = k + t[0].toStr() + "," + t[1].toStr() + "," + sig.toStr() + (f[i].t ? "t" : "f")
+    end for
+    if k = m.medidas then return
+    m.medidas = k : m.lista.setFields({ rowItemSize: s, rowHeights: h, showRowLabel: r, rowSpacings: e })
+end sub
+' Pone, cambia o quita (si no trae nada) la fila que va en ese lugar
+sub ponFila(orden as integer, clase as string, nombre as string, nodo as dynamic)
+    lugar = 0 : vieja = invalid
+    for i = 0 to m.raiz.getChildCount() - 1
+        f = m.raiz.getChild(i)
+        if f.orden = orden then vieja = f
+        if f.orden < orden then lugar = i + 1
+    end for
+    cr = cronometro() : n = nodo = invalid ? 0 : nodo.getChildCount() : foco = m.lista.rowItemFocused
+    if n = 0 then
+        if vieja <> invalid then
+            m.raiz.removeChild(vieja) : midelas()
+            if m.raiz.getChildCount() = 0 and m.zona = "lista" then aCabeza()
+        end if
+        return
+    end if
+    if vieja = invalid then
+        f = CreateObject("roSGNode", "Fila") : f.setFields({ orden: orden, clase: clase, title: nombre }) : f.appendChildren(nodo.getChildren(n, 0)) : m.raiz.insertChild(f, lugar) : midelas() : tardo("fila " + orden.toStr() + " de " + n.toStr(), cr)
+        if m.zona = "lista" and foco <> invalid and foco.count() = 2 and lugar <= foco[0] then m.lista.jumpToRowItem = [foco[0] + 1, foco[1]]
+    else
+        vieja.title = nombre : vieja.removeChildrenIndex(vieja.getChildCount(), 0) : vieja.appendChildren(nodo.getChildren(n, 0))
+        if m.zona = "lista" and foco <> invalid and foco.count() = 2 and foco[0] = lugar then m.lista.jumpToRowItem = [lugar, menor(foco[1], n - 1)]
+    end if
+end sub
+function hayFila(orden as integer) as boolean
+    for i = 0 to m.raiz.getChildCount() - 1
+        if m.raiz.getChild(i).orden = orden then return true
+    end for
+    return false
+end function
+sub deslizar(y as float)
+    if m.todo.translation[1] = y then return
+    m.sube.control = "stop" : m.mov.keyValue = [m.todo.translation, [0, y]] : m.sube.control = "start"
+end sub
+sub aLista()
+    if m.raiz.getChildCount() = 0 then return
+    m.zona = "lista" : asomaCabeza(false) : m.lista.setFocus(true) : deslizar(m.tope - m.alto) : m.top.arriba = false
+end sub
+' Los botones de arriba quedarían cortados a la mitad al bajar a las filas
+sub asomaCabeza(si_ as boolean)
+    if m.pil <> invalid then m.pil.g.visible = si_
+    if m.bolas <> invalid then m.bolas.visible = si_
+end sub
+sub aCabeza()
+    m.zona = "cabeza" : m.cabeza.visible = true : asomaCabeza(true) : aquiFoco() : deslizar(0) : m.top.arriba = true
+end sub
+sub tomaFocoFilas()
+    if m.zona = "lista" and m.raiz.getChildCount() > 0 then m.lista.setFocus(true) else aCabeza()
+end sub
+' Un título, actor, género o "ver todo" lleva a su pantalla
+sub abrirCosa(c as object)
+    if c.clase = "poster" then
+        hacer({ que: "ficha", titulo: c.dato })
+    else if c.clase = "genero" then
+        hacer({ que: "genero", g: c.dato.g })
+    else if c.clase = "cara" then
+        if tx(c.dato.id) <> "" then hacer({ que: "actor", persona: c.dato })
+    else if c.clase = "mas" then
+        hacer({ que: "todo", nombre: c.dato.nombre, id: c.dato.id, clase: c.dato.clase })
+    end if
+end sub

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="Tarjeta" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="pinta" />
+        <field id="width" type="float" onChange="mide" />
+        <field id="height" type="float" onChange="mide" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/dibujo.bs" />
+    <script type="text/brightscript" uri="Tarjeta.bs" />
+</component>

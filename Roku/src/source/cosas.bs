@@ -1,0 +1,22 @@
+' Convierte datos en renglones para las listas de Roku.
+function cosa(padre as object, clase as string, texto = "" as string, u = "" as string, dato = {} as object) as object
+    c = padre.createChild("Cosa") : c.setFields({ clase: clase, texto: texto, foto: u, dato: dato }) : return c
+end function
+sub posters(padre as object, l as object, top as boolean)
+    n = l.count()
+    if top then n = menor(10, n)
+    for i = 0 to n - 1
+        c = cosa(padre, "poster", l[i].nombre, foto(l[i].poster, talla("poster")), l[i])
+        if top then c.rango = i + 1
+    end for
+end sub
+function duotono(g as object, u as string, t as string) as string
+    if u = "" then return ""
+    return foto(u, t + "_filter(duotone," + oscuro(g[3]) + "," + g[2] + ")")
+end function
+' El color de la sombra, a menos de la mitad de luz
+function oscuro(h as string) as string
+    b = CreateObject("roByteArray") : b.fromHexString(h)
+    for i = 0 to 2 : b[i] = Int(b[i] * 0.42) : end for
+    return b.toHexString()
+end function

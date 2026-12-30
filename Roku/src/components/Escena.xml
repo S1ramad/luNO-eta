@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="Escena" extends="Scene">
+    <interface>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/dibujo.bs" />
+    <script type="text/brightscript" uri="Escena.bs" />
+</component>

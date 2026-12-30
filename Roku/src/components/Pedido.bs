@@ -1,0 +1,249 @@
+sub init()
+    m.top.functionName = "correr"
+end sub
+sub correr()
+    p = CreateObject("roMessagePort") : m.top.observeField("que", p) : q = m.top.que
+    if q <> invalid then atiende(q)
+    while true
+        e = wait(0, p)
+        if type(e) = "roSGNodeEvent" then atiende(e.getData())
+    end while
+end sub
+sub atiende(q as object)
+    f = q.f : base = q.base = invalid ? FABRICA() : q.base : r = { bien: true }
+    if f = "lista" then
+        l = catalogo(base, q.id, q.clase = invalid ? "Todo" : q.clase, q.saltar = invalid ? 0 : q.saltar, q.completa = true ? 1000 : q.top = true ? 10 : q.fuera <> invalid ? 32 : 20) : hubo = fallo(l) ? 0 : l.count()
+        ' Lo que ya salió en otra fila no se repite en esta, salvo que se quede casi vacía
+        if hubo > 0 and q.fuera <> invalid then
+            n = []
+            for each t in l
+                if not q.fuera.doesExist(t.id) then n.push(t)
+            end for
+            l = parte(n.count() >= 8 ? n : l, 0, 20)
+        end if
+        if fallo(l) then
+            r = l
+        else
+            nodo = CreateObject("roSGNode", "ContentNode") : posters(nodo, l, q.top = true)
+            if q.completa <> true and q.top <> true and hubo >= 20 then cosa(nodo, "mas", "Ver todo", "", { nombre: q.nombre, id: q.id, clase: q.clase = invalid ? "Todo" : q.clase })
+            m.top.nodo = nodo : r.cuantos = l.count() : r.ids = []
+            for each t in l : r.ids.push(t.id) : end for
+        end if
+    else if f = "mezcla" then
+        ' "Lo Más Nuevo" junta todas las plataformas: sus filas salen de sus propias listas
+        l = [] : ya = {}
+        for each s in [40, 80, 0]
+            a = catalogo(base, q.id, q.clase, s, 40)
+            if not fallo(a) then
+                for each t in a
+                    if not ya.doesExist(t.id) then
+                        ya[t.id] = true : l.push(t)
+                    end if
+                end for
+            end if
+        end for
+        peli = [] : serie = [] : notas = []
+        for each t in l
+            if t.tipo = "movie" then peli.push(t) else serie.push(t)
+            if val(t.nota) >= 7.5 and val(t.nota) < 10 then
+                t.orden = -val(t.nota) : notas.push(t)
+            end if
+        end for
+        notas.sortBy("orden") : nodo = CreateObject("roSGNode", "ContentNode")
+        for each x in [["Películas", peli], ["Series", serie], ["Mejor calificadas", notas]]
+            if x[1].count() >= 4 then
+                fila = nodo.createChild("ContentNode") : fila.title = x[0] : posters(fila, parte(x[1], 0, 24), false)
+            end if
+        end for
+        m.top.nodo = nodo
+    else if f = "arte" then
+        d = hoy() : a = { dia: d } : ya = {}
+        for each g in GENEROS()
+            o = addon(FABRICA(), "/catalog/Todo/" + esc(lista(g[4] = "series" ? "series" : "movie", "top", g[0])) + ".json") : b = []
+            if not fallo(o) then
+                for each t in titulos(o.metas, 14)
+                    if t.fondo <> "" and not ya.doesExist(t.id) and b.count() < 5 then b.push(t)
+                end for
+            end if
+            if b.count() > 0 then
+                t = b[d mod b.count()] : a[g[0]] = t.fondo : ya[t.id] = true
+            end if
+            sleep(150)
+        end for
+        if ya.count() < 15 then
+            r = problema("datos", "")
+        else
+            r.arte = a : writeAsciiFile("cachefs:/arte.json", formatJson(a))
+        end if
+    else if f = "portada" then
+        ' Los más vistos, uno y uno, con su ficha completa para tener logotipo y sinopsis
+        l = []
+        if q.id = invalid then
+            a = catalogo(base, lista("movie", "top"), "Todo", 0, 10) : b = catalogo(base, lista("series", "top"), "Todo", 0, 10) : r = fallo(a) ? a : fallo(b) ? b : r
+            if not fallo(r) then l = alterna(a, b)
+        else
+            a = catalogo(base, q.id, q.clase, 0, 14) : r = fallo(a) ? a : r
+            if not fallo(r) then l = a
+        end if
+        if not fallo(r) then
+            o = []
+            for each t in l
+                if t.fondo <> "" and o.count() < 10 then o.push(t)
+            end for
+            r.titulos = o
+        end if
+    else if f = "ficha" then
+        o = addon(base, "/meta/" + q.tipo + "/" + esc(q.id) + ".json") : r = fallo(o) ? o : r
+        if not fallo(o) then
+            t = titulo(o.meta)
+            ' Para la portada sobran los episodios, y una serie larga trae cientos
+            if t <> invalid and q.breve = true then t.episodios = []
+            if t = invalid then r = problema("servidor", "El addon no encontró esto (404).") else r.titulo = t
+        end if
+    else if f = "versiones" then
+        ' luneta=1: solo archivos de ese título, no de otro que se llame igual. archivo: el que se estaba viendo. mas: la búsqueda larga
+        o = addon(base, "/stream/" + q.tipo + "/" + esc(q.id) + ".json?luneta=1" + (q.mas = true ? "&mas=1" : "") + (tx(q.archivo) = "" ? "" : "&mismo=" + esc(q.archivo))) : r = fallo(o) ? o : r
+        if not fallo(o) then
+            r.versiones = []
+            for each s in li(o.streams)
+                v = versionDe(s)
+                if v <> invalid then r.versiones.push(v)
+            end for
+        end if
+    else if f = "reparto" then
+        o = addon(FABRICA(), "/luneta/reparto/" + q.tipo + "/" + esc(q.id) + ".json") : r = fallo(o) ? o : r
+        if not fallo(o) then
+            nodo = CreateObject("roSGNode", "ContentNode")
+            for each x in [["Reparto", o.cast], ["Dirección", o.directors]]
+                fila = CreateObject("roSGNode", "ContentNode") : fila.title = x[0] : personas(fila, x[1], "cara", 24)
+                if fila.getChildCount() > 0 then nodo.appendChild(fila)
+            end for
+            m.top.nodo = nodo : r.cuantos = nodo.getChildCount()
+        end if
+    else if f = "actor" then
+        o = addon(FABRICA(), "/luneta/persona/" + q.id + "/aparte.json") : r = fallo(o) ? o : r
+        if not fallo(o) then
+            nodo = CreateObject("roSGNode", "ContentNode")
+            ' A quien se dedica a dirigir le va primero lo que dirigió
+            filas = [["Películas", o.movies], ["Series", o.series]] : dirigio = ["Dirigió", o.directed]
+            if o.leads = true then filas.unshift(dirigio) else filas.push(dirigio)
+            for each x in filas
+                l = titulos(x[1])
+                if l.count() > 0 then
+                    fila = nodo.createChild("ContentNode") : fila.title = x[0] : posters(fila, l, false)
+                end if
+            end for
+            m.top.nodo = nodo : r.vida = vida(o) : r.texto = tx(o.bio) : r.foto = tx(o.photo)
+        end if
+    else if f = "saltos" then
+        ' Dónde van el resumen, la entrada y los créditos
+        o = addon(FABRICA(), "/luneta/saltos/series/" + esc(q.id) + ".json") : r = fallo(o) ? o : r
+        if not fallo(o) then
+            r.saltos = []
+            for each x in li(o.skips) : r.saltos.push({ que: tx(x.kind), de: nm(x.from), a: x.to = invalid ? -1 : nm(x.to) }) : end for
+        end if
+    else if f = "busca" then
+        ' Por título, por quien actúa o por quien dirige. Las personas van hasta abajo
+        o = addon(FABRICA(), "/luneta/buscar/" + esc(q.texto) + ".json") : r = fallo(o) ? o : r
+        if not fallo(o) then
+            nodo = CreateObject("roSGNode", "ContentNode") : posters(nodo, encontrados(o), false) : personas(nodo, o.people, "persona", 4) : m.top.nodo = nodo : r.cuantos = nodo.getChildCount()
+        end if
+    else if f = "buscar" or f = "conocidas" then
+        o = encontrados(addon(f = "buscar" ? base : FABRICA(), f = "buscar" ? "/search/" + esc(q.texto) : "/popular")) : r = fallo(o) ? o : r
+        if not fallo(o) then
+            l = o : ya = {}
+            if q.antes <> invalid then
+                l = [] : l.append(q.antes)
+                for each t in l : ya[t.id] = true : end for
+                for each t in o
+                    if not ya.doesExist(t.id) then l.push(t)
+                end for
+            end if
+            nodo = CreateObject("roSGNode", "ContentNode") : posters(nodo, l, false)
+            for i = 0 to nodo.getChildCount() - 1
+                nodo.getChild(i).puesta = ya.doesExist(l[i].id)
+            end for
+            m.top.nodo = nodo : r.cuantos = l.count()
+        end if
+    else if f = "parati" then
+        o = paraTi(q.senales, q.plataforma) : r = fallo(o) ? o : r
+        if not fallo(o) then
+            nodo = CreateObject("roSGNode", "ContentNode") : posters(nodo, o.todos, false) : m.top.nodo = nodo : r.cuantos = o.todos.count()
+        end if
+    else if f = "subs" then
+        o = buscaSubs(q.tipo, q.id, q.archivo) : r = fallo(o) ? o : r
+        if not fallo(o) then r.subs = o
+    else if f = "completo" then
+        r = primerCompleto(q.subs, q.tipo)
+    else if f = "lineas" then
+        l = lineas(q.url)
+        if l.count() = 0 then r = problema("datos", "Ese no se pudo cargar") else r.lineas = l
+    else if f = "formato" then
+        a = abrir(q.url, q.archivo) : r.formato = a.formato : r.url = a.url : r.indice = a.indice
+    end if
+    m.top.sale = r : m.top.libre = true
+end sub
+' Antes de abrir el video: qué clase de archivo es, a dónde lleva el link de verdad y si trae índice.
+' El link del addon pasa por otra página; si el Roku tiene que cruzarla en cada salto, a veces vuelve a empezar desde cero.
+' Aquí no se imprime ningún link: puede llevar una clave
+function abrir(url as string, archivo as string) as object
+    r = { formato: "", url: url, indice: true }
+    for each s in [lcase(archivo), lcase(url.split("?")[0])]
+        if r.formato = "" then
+            if right(s, 4) = ".mkv" or right(s, 5) = ".webm" then r.formato = "mkv"
+            if right(s, 4) = ".mp4" or right(s, 4) = ".m4v" or right(s, 4) = ".mov" then r.formato = "mp4"
+            if right(s, 5) = ".m3u8" then r.formato = "hls"
+        end if
+    end for
+    if r.formato = "hls" then return r
+    f = "tmp:/v" + rnd(1000000).toStr() : port = CreateObject("roMessagePort") : x = CreateObject("roUrlTransfer") : x.setMessagePort(port) : x.setUrl(url) : x.setCertificatesFile("common:/certs/ca-bundle.crt") : x.initClientCertificates() : x.addHeader("Range", "bytes=0-8191") : codigo = 0 : saltos = 0 : total = "" : c = cronometro()
+    if x.asyncGetToFile(f) then
+        e = wait(10000, port)
+        if type(e) = "roUrlEvent" then
+            codigo = e.getResponseCode() : t = ""
+            for each h in li(e.getResponseHeadersArray())
+                for each k in h
+                    n = lcase(k)
+                    if n = "location" then
+                        saltos = saltos + 1
+                        if lcase(left(tx(h[k]), 4)) = "http" then r.url = tx(h[k])
+                    else if n = "content-type" or n = "content-disposition" then
+                        t = t + " " + lcase(tx(h[k]))
+                    else if n = "content-range" then
+                        total = tx(h[k])
+                    end if
+                end for
+            end for
+            if codigo <> 206 and codigo <> 200 then r.url = url
+            if r.formato = "" then r.formato = instr(1, t, "mpegurl") > 0 ? "hls" : instr(1, t, "mp4") > 0 or instr(1, t, "quicktime") > 0 ? "mp4" : "mkv"
+            b = CreateObject("roByteArray")
+            if codigo = 206 and r.formato = "mkv" and b.readFile(f, 0, 8192) then r.indice = instr(1, b.toHexString(), "1C53BB6B") > 0
+        else
+            x.asyncCancel()
+        end if
+    end if
+    deleteFile(f)
+    if r.formato = "" then r.formato = "mkv"
+    print "LUNETA video "; r.formato; " codigo "; codigo; " saltos "; saltos; " directo "; r.url <> url; " indice "; r.indice; " rango "; total; " "; c.totalMilliseconds(); " ms" : return r
+end function
+function vida(o as object) as string
+    meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+    f = []
+    for each s in [tx(o.born), tx(o.died), ahora()]
+        if len(s) >= 10 and val(mid(s, 6, 2)) >= 1 and val(mid(s, 6, 2)) <= 12 then f.push([val(left(s, 4)), val(mid(s, 6, 2)), val(mid(s, 9, 2))]) else f.push(invalid)
+    end for
+    if f[0] = invalid then return tx(o.place)
+    b = f[0] : e = f[1] = invalid ? f[2] : f[1] : n = e[0] - b[0]
+    if e[1] < b[1] or (e[1] = b[1] and e[2] < b[2]) then n = n - 1
+    s = b[2].toStr() + " de " + meses[b[1] - 1] + " de " + b[0].toStr()
+    if f[1] <> invalid then s = s + " - " + f[1][2].toStr() + " de " + meses[f[1][1] - 1] + " de " + f[1][0].toStr()
+    return junta([s + " (" + n.toStr() + " años)", tx(o.place)], "  ·  ")
+end function
+sub personas(n as object, l as dynamic, clase as string, hasta as integer)
+    k = 0
+    for each p in li(l)
+        if tx(p.name) <> "" and tx(p.id) <> "" and k < hasta then
+            c = cosa(n, clase, tx(p.name), tx(p.photo), { id: tx(p.id), nombre: tx(p.name), foto: tx(p.photo) }) : c.nota = tx(p.role) : k = k + 1
+        end if
+    end for
+end sub

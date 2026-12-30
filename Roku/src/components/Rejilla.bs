@@ -1,0 +1,220 @@
+' Cuadrículas: Mi lista, Géneros, Ver todo, Buscar y Lo que me gusta.
+sub init()
+    m.top.focusable = true : m.zona = "rejilla" : m.saltar = 0 : m.fin = false : m.ocupada = false : m.titulos = {}
+end sub
+sub empieza()
+    m.c = m.top.config : k = m.c.clase : m.cuenta = m.global.cuenta : m.buscar = k = "buscar" : columnas = m.buscar ? 4 : k = "gustos" ? 7 : 6 : genero = k = "generos"
+    x = m.buscar ? 750 : 111 : libre = 1920 - x - 80 : hueco = 30 : w = Int((libre - (columnas - 1) * hueco) / columnas / 6) * 6 : alto = genero ? altoGenero(w) : Int(w * 1.5) : y = k = "todo" or k = "gustos" ? 171 : m.buscar ? 171 : 150
+    m.raiz = CreateObject("roSGNode", "ContentNode") : m.r = m.top.createChild("MarkupGrid") : m.r.setFields({ translation: [x, y], itemComponentName: "Tarjeta", itemSize: [w, alto], itemSpacing: [hueco, hueco], numColumns: columnas, numRows: 4, drawFocusFeedbackOnTop: true, focusBitmapUri: "pkg:/imagenes/marco.9.png", vertFocusAnimationStyle: "fixedFocus", content: m.raiz })
+    m.r.observeField("itemSelected", "elegido") : m.r.observeField("itemFocused", "visto")
+    velo = m.top.createChild("Rectangle") : velo.setFields({ width: 1920, height: y - 14, color: TINTA() }) : m.aviso = letrero(m.top, "", x, y + 30, 32, "regular", SUAVE(), libre, 3)
+    if k = "todo" then
+        letrero(m.top, m.c.nombre, 112, 76, 56, "bold") : masTodo()
+    else if k = "lista" then
+        m.cuenta.observeFieldScoped("vista", "miLista") : miLista()
+    else if genero then
+        ponGeneros()
+    else if k = "gustos" then
+        letrero(m.top, "¿Qué te gusta?", 112, 48, 56, "bold") : m.cuantos = letrero(m.top, "", 112, 118, 28, "regular", SUAVE()) : m.pil = pildoras(m.top, 1240, 60) : m.escogidos = [] : m.consulta = ""
+        v = m.cuenta.vista
+        if v.perfil <> invalid then m.escogidos.append(v.perfil.gustos)
+        cuentaGustos() : m.aviso.text = "Buscando…" : pedir({ f: "conocidas", antes: m.escogidos }, "llegaConocidas")
+    else if m.buscar then
+        m.teclado = m.top.createChild("DynamicMiniKeyboard") : m.teclado.translation = [112, 170] : p = CreateObject("roSGNode", "RSGPalette") : p.colors = { PrimaryTextColor: "0xFFFFFFFF", FocusColor: "0xFFFFFFFF", FocusItemColor: "0x0B0D14FF", SecondaryItemColor: "0xFFFFFF60", InputFieldColor: "0xFFFFFFFF", KeyboardColor: "0x1B1E2BFF" }
+        m.teclado.palette = p : m.teclado.observeField("text", "escribe") : m.espera = m.top.createChild("Timer") : m.espera.setFields({ duration: 0.5 }) : m.espera.observeField("fire", "busca") : m.zona = "teclado" : m.titulo = letrero(m.top, "Géneros", x, 96, 36, "bold") : sinTexto()
+    end if
+end sub
+' Se arman aparte y entran juntos: uno por uno, el Roku acomodaría la cuadrícula cada vez
+sub junta_(n as object)
+    m.raiz.appendChildren(n.getChildren(n.getChildCount(), 0))
+end sub
+sub ponGeneros()
+    a = m.global.arte : n = CreateObject("roSGNode", "ContentNode")
+    for each g in GENEROS() : cosa(n, "genero", g[1], a = invalid ? "" : duotono(g, tx(a[g[0]]), "w300"), { g: g }) : end for
+    junta_(n)
+end sub
+function altoGenero(w as float) as integer
+    return Int(w * 1.35 / 3) * 3
+end function
+sub sinTexto()
+    vaciar(m.raiz) : m.titulo.text = "Géneros" : m.aviso.text = "" : m.r.itemSize = [m.r.itemSize[0], altoGenero(m.r.itemSize[0])]
+    ponGeneros()
+end sub
+sub escribe()
+    m.espera.control = "stop" : m.espera.control = "start"
+end sub
+sub busca()
+    q = m.teclado.text.trim()
+    if q = m.ultimo then return
+    m.ultimo = q
+    if len(q) < 2 then
+        sinTexto()
+    else
+        m.titulo.text = "Buscando…" : pedir({ f: "busca", texto: q }, "llegaBusqueda")
+    end if
+end sub
+sub llegaBusqueda(e as object)
+    t = pedidoDe(e) : r = e.getData()
+    if t.que.texto <> m.ultimo then return
+    vaciar(m.raiz) : m.titulo.text = "“" + m.ultimo + "”" : m.r.itemSize = [m.r.itemSize[0], Int(m.r.itemSize[0] * 1.5)]
+    if fallo(r) then
+        m.aviso.text = r.texto
+    else if r.cuantos = 0 then
+        m.aviso.text = "No encontré nada con “" + m.ultimo + "”."
+    else
+        m.aviso.text = "" : m.raiz.appendChildren(t.nodo.getChildren(t.nodo.getChildCount(), 0)) : m.r.jumpToItem = 0
+    end if
+end sub
+sub miLista()
+    v = m.cuenta.vista : firma = ""
+    for each t in v.lista : firma = firma + t.id : end for
+    if firma = m.firma then return
+    m.firma = firma : i = m.r.itemFocused : vaciar(m.raiz) : n = CreateObject("roSGNode", "ContentNode") : posters(n, v.lista, false) : junta_(n) : m.aviso.text = v.lista.count() = 0 ? "Aquí aparece todo lo que marques con el corazón." : ""
+    if i > 0 then m.r.jumpToItem = menor(i, v.lista.count() - 1)
+end sub
+' Una lista completa que va pidiendo más conforme bajas
+sub masTodo()
+    if m.ocupada or m.fin then return
+    m.ocupada = true
+    if m.raiz.getChildCount() = 0 then m.aviso.text = "Buscando…"
+    pedir({ f: "lista", id: m.c.id, clase: m.c.tipo, saltar: m.saltar, completa: true }, "llegaTodo")
+end sub
+sub llegaTodo(e as object)
+    t = pedidoDe(e) : r = e.getData() : m.ocupada = false
+    if fallo(r) then
+        if m.raiz.getChildCount() = 0 then m.aviso.text = r.texto
+        return
+    end if
+    n = 0 : m.saltar = m.saltar + 40 : m.aviso.text = "" : nuevos = []
+    for each c in t.nodo.getChildren(t.nodo.getChildCount(), 0)
+        if m.titulos[c.dato.id] = invalid then
+            m.titulos[c.dato.id] = true : nuevos.push(c) : n = n + 1
+        end if
+    end for
+    m.raiz.appendChildren(nuevos) : m.fin = n = 0
+    if m.raiz.getChildCount() = 0 then m.aviso.text = "No hay nada en esta lista por ahora."
+end sub
+sub llegaConocidas(e as object)
+    t = pedidoDe(e) : r = e.getData()
+    if fallo(r) then
+        m.aviso.text = r.texto : return
+    end if
+    m.aviso.text = "" : m.raiz.appendChildren(t.nodo.getChildren(t.nodo.getChildCount(), 0))
+end sub
+sub cuentaGustos()
+    q = m.consulta
+    if len(q) > 16 then q = left(q, 15) + "…"
+    i = m.pil.i : ponPildoras(m.pil, [{ id: "buscar", texto: q = "" ? "Buscar" : q, icono: "search", puesta: q <> "" }, { id: "listo", texto: "Listo (" + m.escogidos.count().toStr() + ")", fuerte: true }]) : m.pil.i = i : m.pil.g.translation = [1840 - m.pil.g.boundingRect().width, 60] : pintaPildoras(m.pil, m.zona = "botones") : m.cuantos.text = "Escoge hasta 20. Entre más escojas, mejor le atina."
+end sub
+' Buscar lo que te gusta: se escribe en el teclado del Roku; vacío regresa a las conocidas
+sub escribeGusto()
+    d = CreateObject("roSGNode", "StandardKeyboardDialog") : d.title = "Buscar películas y series" : d.text = m.consulta : d.buttons = ["Buscar", "Cancelar"] : d.observeFieldScoped("buttonSelected", "gustoEscrito") : d.observeFieldScoped("wasClosed", "gustoCerrado") : m.dialogo = d : m.top.getScene().dialog = d
+end sub
+sub gustoEscrito()
+    if m.dialogo = invalid then return
+    if m.dialogo.buttonSelected = 0 then
+        q = m.dialogo.text.trim()
+        if len(q) < 2 then q = ""
+        if q <> m.consulta then
+            m.consulta = q : vaciar(m.raiz) : m.aviso.text = "Buscando…" : cuentaGustos()
+            if q = "" then pedir({ f: "conocidas", antes: m.escogidos }, "llegaConocidas") else pedir({ f: "buscar", texto: q }, "llegaGusto")
+        end if
+    end if
+    m.dialogo.close = true
+end sub
+sub gustoCerrado()
+    m.dialogo = invalid : aquiFoco()
+end sub
+sub llegaGusto(e as object)
+    t = pedidoDe(e) : r = e.getData()
+    if t.que.texto <> m.consulta then return
+    vaciar(m.raiz) : m.aviso.text = fallo(r) ? r.texto : r.cuantos = 0 ? "No encontré nada con “" + m.consulta + "”." : ""
+    if fallo(r) or r.cuantos = 0 then return
+    si_ = {} : for each x in m.escogidos : si_[x.id] = true : end for
+    m.raiz.appendChildren(t.nodo.getChildren(t.nodo.getChildCount(), 0)) : m.r.jumpToItem = 0
+    for i = 0 to m.raiz.getChildCount() - 1 : c = m.raiz.getChild(i) : c.puesta = si_.doesExist(c.dato.id) : end for
+end sub
+sub visto()
+    if m.c.clase = "todo" and m.r.itemFocused > m.raiz.getChildCount() - 13 then masTodo()
+end sub
+sub elegido()
+    c = m.raiz.getChild(m.r.itemSelected)
+    if c = invalid then return
+    if m.c.clase = "gustos" then
+        o = []
+        for each t in m.escogidos
+            if t.id <> c.dato.id then o.push(t)
+        end for
+        if o.count() < m.escogidos.count() then
+            m.escogidos = o : c.puesta = false
+        else if o.count() < 20 then
+            o.push(c.dato) : m.escogidos = o : c.puesta = true
+        end if
+        cuentaGustos()
+    else if c.clase = "genero" then
+        hacer({ que: "genero", g: c.dato.g })
+    else if c.clase = "persona" then
+        hacer({ que: "actor", persona: c.dato })
+    else
+        hacer({ que: "ficha", titulo: c.dato })
+    end if
+end sub
+function tomaFoco() as boolean
+    if m.zona = "teclado" then
+        m.teclado.setFocus(true)
+    else if m.zona = "botones" then
+        aquiFoco()
+    else if m.raiz.getChildCount() > 0 or m.c.clase = "todo" or m.c.clase = "gustos" then
+        m.r.setFocus(true)
+    else
+        aquiFoco()
+    end if
+    return true
+end function
+function vuelve() as boolean
+    return tomaFoco()
+end function
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return false
+    if m.zona = "teclado" then
+        if k = "right" and m.raiz.getChildCount() > 0 then
+            m.zona = "rejilla" : m.r.setFocus(true) : return true
+        end if
+        if k = "left" then
+            hacer({ que: "menu" }) : return true
+        end if
+        return false
+    end if
+    if m.zona = "botones" then
+        q = teclaPildoras(m.pil, k)
+        if q = "listo" then
+            ordenar_({ f: "gustos", titulos: m.escogidos }) : hacer({ que: "atras" }) : return true
+        else if q = "buscar" then
+            escribeGusto() : return true
+        else if q = "movio" then
+            return true
+        end if
+        if k = "down" and m.raiz.getChildCount() = 0 then return true
+        if k = "down" then
+            m.zona = "rejilla" : pintaPildoras(m.pil, false) : m.r.setFocus(true) : return true
+        end if
+        return false
+    end if
+    if k = "options" then
+        c = m.raiz.getChild(m.r.itemFocused)
+        if c <> invalid and c.clase = "poster" and m.c.clase <> "gustos" then hacer({ que: "pregunta", titulo: c.texto, lineas: [renglonLista(c.dato), { t: "Cancelar" }] })
+        return true
+    end if
+    if k = "left" then
+        if m.buscar then
+            m.zona = "teclado" : m.teclado.setFocus(true)
+        else
+            hacer({ que: "menu" })
+        end if
+        return true
+    end if
+    if k = "up" and m.c.clase = "gustos" then
+        m.zona = "botones" : m.pil.i = 1 : aquiFoco() : pintaPildoras(m.pil, true) : return true
+    end if
+    return false
+end function

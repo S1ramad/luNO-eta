@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="Reproductor" extends="Group">
+    <interface>
+        <field id="config" type="assocarray" onChange="empieza" />
+        <field id="accion" type="assocarray" alwaysNotify="true" />
+        <field id="arriba" type="boolean" />
+        <function name="tomaFoco" />
+        <function name="cierra" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/dibujo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/pistas.bs" />
+    <script type="text/brightscript" uri="Reproductor.bs" />
+</component>

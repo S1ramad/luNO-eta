@@ -1,0 +1,74 @@
+' Entrar con correo y contraseña. El QR sigue siendo lo principal.
+sub init()
+    m.top.focusable = true : m.i = 0 : m.correo = "" : m.clave = "" : m.ve = false : m.ocupado = false : m.r = [] : imagen(m.top, "pkg:/imagenes/luna.png", 876, 150, 168, 168) : t = letrero(m.top, "Entra con tu correo", 460, 344, 64, "bold", "0xFFFFFFFF", 1000) : t.horizAlign = "center"
+    for i = 0 to 1
+        m.r.push({ f: caja(m.top, "r48", 460, 460 + i * 116, 1000, 96, "0xFFFFFF1F"), t: letrero(m.top, "", 508, 460 + i * 116, 32, "medium", SUAVE(), 904) }) : m.r[i].t.height = 96 : m.r[i].t.vertAlign = "center"
+    end for
+    m.pil = pildoras(m.top, 460, 712) : m.mal = letrero(m.top, "", 460, 822, 28, "regular", "0xFF8F88FF", 1000, 2) : m.mal.horizAlign = "center" : n = letrero(m.top, "¿Todavía no tienes cuenta o se te olvidó la contraseña? Eso se arregla en Luneta de tu teléfono.", 460, 910, 26, "regular", SUAVE(), 1000, 2) : n.horizAlign = "center" : m.global.cuenta.observeFieldScoped("hecho", "hecho")
+end sub
+sub empieza()
+    pinta()
+end sub
+sub pinta()
+    puntos = "" : for i = 1 to len(m.clave) : puntos = puntos + "•" : end for
+    m.r[0].t.text = m.correo = "" ? "Tu correo" : m.correo : m.r[1].t.text = m.clave = "" ? "Tu contraseña" : m.ve ? m.clave : puntos
+    for i = 0 to 1
+        on = i = m.i : m.r[i].f.blendColor = on ? "0xFFFFFFFF" : "0xFFFFFF1F" : m.r[i].t.color = on ? TINTA() : (i = 0 ? m.correo : m.clave) = "" ? SUAVE() : "0xFFFFFFFF"
+    end for
+    ponPildoras(m.pil, [{ id: "entrar", texto: "Entrar", fuerte: true }, { id: "ver", texto: m.ve ? "Ocultar contraseña" : "Ver contraseña" }, { id: "qr", texto: "Usar el QR" }]) : m.pil.g.translation = [(1920 - m.pil.g.boundingRect().width) / 2, 712] : pintaPildoras(m.pil, m.i = 2)
+end sub
+sub escribe()
+    d = CreateObject("roSGNode", "StandardKeyboardDialog") : d.title = m.i = 0 ? "Tu correo" : "Tu contraseña" : d.keyboardDomain = m.i = 0 ? "email" : "password" : d.text = m.i = 0 ? m.correo : m.clave : d.buttons = ["Listo", "Cancelar"] : d.textEditBox.cursorPosition = len(d.text)
+    if m.i = 1 and not m.ve then d.textEditBox.secureMode = true
+    d.observeFieldScoped("buttonSelected", "escrito") : d.observeFieldScoped("wasClosed", "cerrado") : m.dialogo = d : m.top.getScene().dialog = d
+end sub
+sub escrito()
+    if m.dialogo = invalid then return
+    if m.dialogo.buttonSelected = 0 then
+        if m.i = 0 then m.correo = lcase(m.dialogo.text.trim()) else m.clave = m.dialogo.text
+        m.mal.text = "" : m.i = m.i + 1
+    end if
+    m.dialogo.close = true
+end sub
+sub cerrado()
+    m.dialogo = invalid : pinta() : aquiFoco()
+end sub
+sub entra()
+    if m.ocupado then return
+    if instr(1, m.correo, "@") = 0 or m.clave = "" then
+        m.mal.text = "Escribe tu correo y tu contraseña." : return
+    end if
+    m.ocupado = true : m.mal.text = "Entrando…" : ordenar_({ f: "clave", correo: m.correo, clave: m.clave })
+end sub
+sub hecho()
+    if not m.ocupado then return
+    m.ocupado = false : h = m.global.cuenta.hecho
+    if not h.bien then m.mal.text = h.texto
+end sub
+function tomaFoco() as boolean
+    aquiFoco() : pinta() : return true
+end function
+function vuelve() as boolean
+    return tomaFoco()
+end function
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return false
+    if m.ocupado then return true
+    if k = "back" then return false
+    if k = "up" or k = "down" then
+        m.i = mayor(0, menor(2, m.i + (k = "up" ? -1 : 1))) : pinta() : return true
+    end if
+    if m.i < 2 then
+        if k = "OK" then escribe()
+        return true
+    end if
+    r = teclaPildoras(m.pil, k)
+    if r = "entrar" then
+        entra()
+    else if r = "ver" then
+        m.ve = not m.ve : pinta()
+    else if r = "qr" then
+        hacer({ que: "atras" })
+    end if
+    return true
+end function

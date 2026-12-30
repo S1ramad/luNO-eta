@@ -1,0 +1,85 @@
+' El menú: un panel que flota sobre la pantalla, con el perfil y la hora arriba.
+sub init()
+    m.top.focusable = true : m.f = caja(m.top, "r48", 40, 40, 412, 1000, "0x171923F5") : m.b = caja(m.top, "borde", 40, 40, 412, 1000, "0xFFFFFF14") : m.g = m.top.createChild("Group") : m.g.clippingRect = [40, 60, 412, 966] : m.d = m.g.createChild("Group") : m.l = [] : m.i = 0 : m.reloj = m.top.createChild("Timer") : m.reloj.setFields({ duration: 5, repeat: true }) : m.reloj.observeField("fire", "hora") : m.reloj.control = "start"
+end sub
+sub arma()
+    c = m.top.config : firma = formatJson(c.perfil)
+    for each e in c.estantes : firma = firma + e.nombre : end for
+    if firma = m.firma then
+        for i = 0 to m.l.count() - 1
+            m.l[i].aqui = m.l[i].id = c.aqui
+            if m.l[i].aqui then m.i = i
+        end for
+        hora() : pinta() : return
+    end if
+    m.firma = firma : m.marcado = -1 : vaciar(m.d) : m.l = [] : y = 60 : m.i = 0
+    if c.perfil <> invalid then
+        g = m.d.createChild("Group") : avatar(g, c.perfil, 52) : y = pon(g, c.perfil.nombre, y, { que: "orden", orden: { f: "cambiarPerfil" } }, "perfil", c.aqui) : m.h = letrero(m.d, "", 290, 60, 22, "medium", "0xFFFFFF8C", 130)
+    else
+        g = m.d.createChild("Group") : imagen(g, "pkg:/imagenes/luna52.png", 0, 0, 52, 52) : g.translation = [72, y + 10] : t = letrero(m.d, "Luneta", 144, y, 26, "semibold") : t.height = 72 : t.vertAlign = "center" : y = y + 72 : m.h = letrero(m.d, "", 290, 60, 22, "medium", "0xFFFFFF8C", 130)
+    end if
+    m.h.height = 72 : m.h.vertAlign = "center" : m.h.horizAlign = "right" : hora() : y = y + 24
+    for each t in SECCIONES()
+        g = m.d.createChild("Group") : imagen(g, "pkg:/imagenes/avatar/circulo.png", 0, 0, 52, 52, "0xFFFFFF26") : icono(g, t[2], 11, 11, 30) : y = pon(g, t[1], y, { que: "seccion", id: t[0] }, t[0], c.aqui)
+    end for
+    if c.estantes.count() > 0 then
+        letrero(m.d, "Plataformas", 72, y + 22, 22, "semibold", "0xFFFFFF8C") : y = y + 64
+        for each e in c.estantes
+            g = m.d.createChild("Group") : marca(g, e.nombre, 52) : y = pon(g, e.nombre, y, { que: "plataforma", estante: e }, "p/" + e.nombre, c.aqui)
+        end for
+    end if
+    m.total = y : pinta()
+end sub
+function SECCIONES() as object
+    return [["buscar", "Buscar", "search"], ["inicio", "Inicio", "home"], ["generos", "Géneros", "theater_comedy"], ["lista", "Mi lista", "favorite"], ["ajustes", "Ajustes", "settings"]]
+end function
+function pon(g as object, texto as string, y as float, accion as object, id as string, aqui as string) as float
+    f = caja(m.d, "r24", 56, y, 380, 72, "0xFFFFFF00") : g.translation = [72, y + 10] : m.d.removeChild(g) : m.d.appendChild(g) : t = letrero(m.d, texto, 144, 0, 26, "semibold", "0xFFFFFFFF", id = "perfil" ? 150 : 280) : t.translation = [144, y] : t.height = 72 : t.vertAlign = "center"
+    m.l.push({ id: id, f: f, t: t, g: g, y: y, a: accion, aqui: id = aqui })
+    if id = aqui then m.i = m.l.count() - 1
+    return y + 72
+end function
+sub hora()
+    if m.h = invalid then return
+    d = CreateObject("roDateTime") : d.toLocalTime() : h = d.getHours() : p = h >= 12 ? " p.m." : " a.m." : h = h mod 12
+    if CreateObject("roDeviceInfo").getClockFormat() = "24h" then
+        m.h.text = dos(d.getHours()) + ":" + dos(d.getMinutes())
+    else
+        m.h.text = (h = 0 ? 12 : h).toStr() + ":" + dos(d.getMinutes()) + p
+    end if
+end sub
+sub pinta()
+    for i = 0 to m.l.count() - 1 : renglon(i) : end for
+    corre()
+end sub
+sub renglon(i as integer)
+    n = m.l[i] : on = i = m.i : n.f.blendColor = on ? "0xFFFFFFF0" : n.aqui ? "0xFFFFFF1F" : "0xFFFFFF00" : n.t.color = on ? TINTA() : "0xFFFFFFFF"
+    if n.a.que = "seccion" then
+        n.g.getChild(0).blendColor = on ? "0x00000017" : "0xFFFFFF26" : n.g.getChild(1).blendColor = on ? TINTA() : "0xFFFFFFFF"
+    else if n.id = "p/" + NUEVO() then
+        n.g.getChild(0).blendColor = on ? TINTA() : "0xFFFFFFFF"
+    end if
+    if n.id = "perfil" and m.h <> invalid then m.h.color = on ? "0x0B0D1499" : "0xFFFFFF8C"
+end sub
+sub corre()
+    m.d.translation = [0, -mayor(0, menor(m.l[m.i].y - 560, m.total - 1010))]
+end sub
+function tomaFoco() as boolean
+    aquiFoco() : return true
+end function
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return true
+    if k = "up" or k = "down" then
+        antes = m.i : m.i = menor(m.l.count() - 1, mayor(0, m.i + (k = "up" ? -1 : 1)))
+        if m.i <> antes then
+            renglon(antes) : renglon(m.i) : corre()
+        end if
+    else if k = "OK" then
+        m.top.accion = m.l[m.i].a
+    else if k = "right" then
+        m.top.accion = { que: "cierraMenu" }
+    else if k = "back" then
+        return false
+    end if
+    return true
+end function

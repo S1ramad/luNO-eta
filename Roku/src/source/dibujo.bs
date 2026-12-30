@@ -1,0 +1,195 @@
+' Piezas para dibujar. Todo está medido en una pantalla de 1920 por 1080.
+function TINTA() as string
+    return "0x0B0D14FF"
+end function
+function SUAVE() as string
+    return "0xB9BCC8FF"
+end function
+function fuente(tam as integer, peso = "regular" as string) as object
+    if m.letras = invalid then m.letras = {}
+    k = peso + tam.toStr() : f = m.letras[k]
+    if f = invalid then
+        f = CreateObject("roSGNode", "Font") : f.uri = "pkg:/fuentes/inter_" + peso + ".ttf" : f.size = tam : m.letras[k] = f
+    end if
+    return f
+end function
+function letrero(padre as object, texto as string, x as float, y as float, tam as integer, peso = "regular" as string, color = "0xFFFFFFFF" as string, ancho = 0 as float, renglones = 1 as integer) as object
+    l = padre.createChild("Label") : l.setFields({ translation: [x, y], font: fuente(tam, peso), color: color, text: texto })
+    if ancho > 0 then
+        l.width = ancho
+        if renglones > 1 then
+            l.wrap = true : l.maxLines = renglones : l.lineSpacing = Int(tam * 0.18)
+        end if
+    end if
+    return l
+end function
+function imagen(padre as object, u as string, x as float, y as float, w as float, h as float, color = "" as string, modo = "" as string) as object
+    p = padre.createChild("Poster") : p.setFields({ translation: [x, y], width: w, height: h })
+    if color <> "" then p.blendColor = color
+    if modo <> "" then
+        ' Los fondos miden 1280; cargarlos más grandes solo gasta memoria. En un Roku de 720p el sistema ya los achica
+        k = w > 1280 and not chica() ? 1280 / w : 1 : p.loadWidth = Int(w * k) : p.loadHeight = Int(h * k) : p.loadDisplayMode = modo
+    end if
+    if u <> "" then p.uri = u
+    return p
+end function
+function caja(padre as object, borde as string, x as float, y as float, w as float, h as float, color as string) as object
+    return imagen(padre, "pkg:/imagenes/" + borde + ".9.png", x, y, w, h, color)
+end function
+function icono(padre as object, n as string, x as float, y as float, t as float, color = "0xFFFFFFFF" as string) as object
+    return imagen(padre, "pkg:/imagenes/iconos/" + n + ".png", x, y, t, t, color)
+end function
+sub vaciar(g as object)
+    g.removeChildrenIndex(g.getChildCount(), 0)
+end sub
+' El logotipo se acomoda pegado a la izquierda y abajo en cuanto se sabe su tamaño
+sub acomodaLogo(p as object, x as float, abajo as float, w as float, h as float)
+    if p.bitmapWidth <= 0 or p.bitmapHeight <= 0 then return
+    k = w / p.bitmapWidth
+    if h / p.bitmapHeight < k then k = h / p.bitmapHeight
+    p.width = p.bitmapWidth * k : p.height = p.bitmapHeight * k : p.translation = [x, abajo - p.height]
+end sub
+
+' Una fila de botones redondeados
+function pildoras(padre as object, x as float, y as float) as object
+    g = padre.createChild("Group") : g.translation = [x, y] : return { g: g, l: [], i: 0 }
+end function
+' cada uno: { id, texto, icono, fuerte, puesta }
+sub ponPildoras(b as object, l as object)
+    firma = formatJson(l)
+    if b.firma = firma then return
+    b.firma = firma
+    antes = b.l.count() > b.i ? b.l[b.i].id : "" : vaciar(b.g) : b.l = [] : x = 0
+    for each q in l
+        g = b.g.createChild("Group") : g.translation = [x, 0] : f = caja(g, "r40", 0, 0, 80, 80, "0xFFFFFF1F") : dentro = 40 : ic = invalid : t = invalid
+        if q.icono <> invalid then
+            ic = icono(g, q.icono, q.texto = "" ? 20 : 34, 20, 40) : dentro = 86
+        end if
+        w = 80
+        if q.texto <> "" then
+            t = letrero(g, q.texto, dentro, 0, 28, "semibold") : t.height = 80 : t.vertAlign = "center" : w = Int(t.boundingRect().width) + dentro + 40
+        end if
+        f.width = w : b.l.push({ id: q.id, q: q, f: f, ic: ic, t: t }) : x = x + w + 24
+    end for
+    b.i = 0
+    for i = 0 to b.l.count() - 1
+        if b.l[i].id = antes then b.i = i
+    end for
+end sub
+sub pintaPildoras(b as object, conFoco as boolean)
+    for i = 0 to b.l.count() - 1
+        p = b.l[i] : on = conFoco and i = b.i : fuerte = p.q.fuerte = true
+        p.f.blendColor = on ? "0xFFFFFFFF" : fuerte ? "0xFFFFFFC8" : p.q.puesta = true ? "0xFFFFFF50" : "0xFFFFFF24" : c = on or fuerte ? TINTA() : "0xFFFFFFFF"
+        if p.q.rojo = true then c = "0xFF6F6BFF"
+        if p.t <> invalid then p.t.color = c
+        if p.ic <> invalid then p.ic.blendColor = c
+    end for
+end sub
+' Regresa el id si se eligió, "movio" si se movió y "" si no era para aquí
+function teclaPildoras(b as object, k as string) as string
+    if k = "OK" and b.l.count() > 0 then return b.l[b.i].id
+    if k = "left" and b.i > 0 then
+        b.i = b.i - 1 : pintaPildoras(b, true) : return "movio"
+    end if
+    if k = "right" and b.i < b.l.count() - 1 then
+        b.i = b.i + 1 : pintaPildoras(b, true) : return "movio"
+    end if
+    return ""
+end function
+
+' La carita del perfil, hecha de capas de un solo color
+sub avatar(g as object, p as object, t as float)
+    vaciar(g) : fondos = ["FF6F6B", "FFA84D", "FAD45C", "73D48C", "5CCCD9", "6B9EFF", "AD8CFF", "FF8CC7"] : k = "pkg:/imagenes/avatar/"
+    capa(g, k + "circulo.png", t, "0x" + fondos[((p.color mod 8) + 8) mod 8] + "FF") : a = p.cara
+    if tx(p.foto) <> "" then
+        r = g.createChild("MaskGroup") : r.setFields({ maskUri: k + "circulo.png", maskSize: [t, t] }) : imagen(r, p.foto, 0, 0, t, t, "", "scaleToZoom") : return
+    end if
+    if a = invalid then
+        l = letrero(g, ucase(left(p.nombre.trim(), 1)), 0, 0, Int(t * 0.44), "bold", TINTA(), t) : l.height = t : l.horizAlign = "center" : l.vertAlign = "center" : return
+    end if
+    if tx(a.room) <> "" then
+        capa(g, k + "cuarto_" + tx(a.room) + ".png", t) : return
+    end if
+    n = { piel: a.skin = invalid ? 1 : a.skin, pelo: a.hair = invalid ? 2 : a.hair, tono: a.tone = invalid ? 1 : a.tone, ojos: a.eyes = invalid ? 0 : a.eyes, boca: a.mouth = invalid ? 1 : a.mouth }
+    piel = de(["FFDFC8", "F2C29B", "D99A6C", "AE7046", "7A4A2C", "4C2D1D"], n.piel) : tono = de(["17141A", "4A2C1D", "8A5530", "D9A85A", "B8482C", "A9ABB5", "8A5CF0", "F28AB8"], n.tono) : iris = de(["5B3620", "8A5B2B", "4E8A4A", "3F7FCF", "7C8794", "1B171C"], n.ojos)
+    oscura = n.piel >= 4 : sombra = mezcla(piel, "5A1E10", 0.22) : raya = oscura ? mezcla(piel, "000000", 0.62) : mezcla(piel, "4A140C", 0.55) : lleva = {}
+    for each w in palabras(a.wear) : lleva[w] = true : end for
+    v = lleva.gorra = true ? "g" : lleva.sombrero = true ? "s" : "" : pelo = Int(menor(11, mayor(0, n.pelo))).toStr() : c = n.tono = 3 or n.tono = 5
+    if n.pelo >= 5 then capa(g, k + "atras" + pelo + v + ".png", t, "0x" + mezcla(tono, "000000", 0.18) + "FF")
+    capa(g, k + "camisa.png", t) : capa(g, k + "cuello.png", t, "0x" + sombra + "FF") : capa(g, k + "piel.png", t, "0x" + piel + "FF") : capa(g, k + "ojos.png", t) : capa(g, k + "iris.png", t, "0x" + iris + "FF") : capa(g, k + "pupila.png", t)
+    capa(g, k + "cejas.png", t, "0x" + (c ? mezcla(tono, "3A2410", 0.35) : mezcla(tono, "000000", 0.25)) + "FF") : capa(g, k + "nariz.png", t, "0x" + (oscura ? mezcla(piel, "000000", 0.35) : sombra) + "FF")
+    if n.boca < 2 then imagen(g, k + "boca" + Int(n.boca).toStr() + ".png", 0, 0, t, t, "0x" + raya + "FF") else capa(g, k + "boca2.png", t)
+    if n.pelo >= 1 then capa(g, k + "pelo" + pelo + v + ".png", t, "0x" + tono + "FF")
+    for each w in ["aretes", "lentes", "sol", "sombrero", "gorra"]
+        if lleva[w] = true then capa(g, k + w + ".png", t)
+    end for
+end sub
+sub capa(g as object, u as string, t as float, color = "" as string)
+    imagen(g, u, 0, 0, t, t, color, "scaleToFit")
+end sub
+function de(l as object, i as dynamic) as string
+    return l[Int(menor(l.count() - 1, mayor(0, i)))]
+end function
+function mezcla(a as string, b as string, t as float) as string
+    x = CreateObject("roByteArray") : y = CreateObject("roByteArray") : x.fromHexString(a) : y.fromHexString(b)
+    for i = 0 to 2 : x[i] = Int(x[i] + (y[i] - x[i]) * t + 0.5) : end for
+    return x.toHexString()
+end function
+
+function COLORES() as object
+    return { "Netflix": "D0000B", "Disney+": "001CA8", "HBO Max": "5A00BA", "Prime Video": "009BCF", "Paramount+": "003FE8", "ViX": "FA4600", "Crunchyroll": "FF6F00", "Apple TV+": "383A48" }
+end function
+' La marca de cada plataforma: su inicial en un círculo; "Lo Más Nuevo" lleva un sello
+sub marca(g as object, nombre as string, t as float, sello = "0xFFFFFFFF" as string)
+    vaciar(g)
+    if nombre = NUEVO() then
+        icono(g, "sello", t * 0.07, t * 0.07, t * 0.86, sello) : return
+    end if
+    c = COLORES() : imagen(g, "pkg:/imagenes/avatar/circulo.png", 0, 0, t, t, "0x" + (c.doesExist(nombre) ? c[nombre] : "4A4D5C") + "FF")
+    if left(nombre, 5) = "Apple" then
+        imagen(g, "pkg:/imagenes/manzana.png", t * 0.19, t * 0.19, t * 0.62, t * 0.62)
+    else
+        l = letrero(g, ucase(left(nombre, 1)), 0, 0, Int(t * 0.54), "bold", "0xFFFFFFFF", t) : l.height = t : l.horizAlign = "center" : l.vertAlign = "center"
+    end if
+end sub
+
+' Pedidos a internet. vuelve es el nombre de la función que recibe la respuesta.
+' Crear una tarea se nota en un Roku sencillo, así que las que terminan se quedan esperando la siguiente
+function pedir(que as object, llega as string) as object
+    if que.base = invalid then que.base = m.global.base
+    t = invalid : taller = m.global.taller
+    for i = 0 to taller.getChildCount() - 1
+        x = taller.getChild(i)
+        if x.libre then
+            t = x : exit for
+        end if
+    end for
+    if t = invalid then
+        t = taller.createChild("Pedido") : t.control = "run"
+    end if
+    t.libre = false : t.observeFieldScoped("sale", llega) : t.que = que : return t
+end function
+function pedidoDe(e as object) as object
+    t = e.getRoSGNode() : t.unobserveFieldScoped("sale") : return t
+end function
+' Quien recibe el control cuando no es una lista. En un Roku de verdad no basta con dárselo al padre: la lista de adentro se lo queda
+sub aquiFoco()
+    if m.iman = invalid then
+        m.iman = m.top.createChild("Group") : m.iman.focusable = true
+    end if
+    m.iman.setFocus(true)
+end sub
+sub hacer(o as object)
+    m.top.accion = o
+end sub
+sub ordenar_(o as object)
+    m.top.accion = { que: "orden", orden: o }
+end sub
+function esGusto(id as string) as boolean
+    c = m.global.corazones : return c <> invalid and c[id] = true
+end function
+
+' Con el botón * del control
+function renglonLista(t as object) as object
+    return { t: esGusto(t.id) ? "Quitar de Mi lista" : "Agregar a Mi lista", accion: { que: "orden", orden: { f: "corazon", titulo: t } } }
+end function

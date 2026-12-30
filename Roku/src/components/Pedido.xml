@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Trae una cosa de internet sin detener la pantalla. que.f dice cuál. -->
+<component name="Pedido" extends="Task">
+    <interface>
+        <field id="que" type="assocarray" alwaysNotify="true" />
+        <field id="nodo" type="node" />
+        <field id="sale" type="assocarray" alwaysNotify="true" />
+        <field id="libre" type="boolean" value="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/pistas.bs" />
+    <script type="text/brightscript" uri="pkg:/source/cosas.bs" />
+    <script type="text/brightscript" uri="Pedido.bs" />
+</component>

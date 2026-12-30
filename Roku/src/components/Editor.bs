@@ -1,0 +1,191 @@
+' Editar un perfil con el control: arriba y abajo cambian de renglón; izquierda y derecha, lo que lleva.
+sub init()
+    m.top.focusable = true : m.i = -1 : m.ocupado = false : m.dibujos = []
+end sub
+sub empieza()
+    p = m.top.config.perfil : m.nuevo = p.id = "" : m.id = p.id : m.antesNombre = p.nombre : m.nombre = p.nombre : m.color = p.color : c = p.cara : m.cuarto = c = invalid or tx(c.room) = "" ? "sala" : tx(c.room) : m.imagen = c = invalid ? 0 : tx(c.room) <> "" ? 2 : 1
+    m.foto = tx(p.foto)
+    if m.foto <> "" then m.imagen = 3
+    m.cara = { skin: 1, hair: 2, tone: 1, eyes: 0, mouth: 1 } : m.lleva = {}
+    if c <> invalid then
+        for each k in m.cara
+            if c[k] <> invalid then m.cara[k] = Int(c[k])
+        end for
+        for each w in palabras(c.wear) : m.lleva[w] = true : end for
+    end if
+    m.antes = huella() : m.grande = m.top.createChild("Group") : m.grande.translation = [150, 330] : m.quien = letrero(m.top, "", 60, 700, 48, "bold", "0xFFFFFFFF", 520) : m.quien.horizAlign = "center" : m.mal = letrero(m.top, "", 60, 780, 27, "regular", "0xFF8F88FF", 520, 4) : m.mal.horizAlign = "center"
+    letrero(m.top, m.nuevo ? "Perfil nuevo" : "Editar perfil", 680, 60, 52, "bold") : m.pil = pildoras(m.top, 680, 146) : m.g = m.top.createChild("Group") : m.g.translation = [680, 254]
+    m.global.cuenta.observeFieldScoped("hecho", "hecho")
+    if m.nuevo then m.i = 0
+    arma()
+end sub
+function huella() as string
+    return cj([m.nombre, m.color, cara_(), m.imagen = 3])
+end function
+' Lo que se guarda: sin nada es la inicial del nombre
+function cara_() as dynamic
+    if m.imagen = 0 then return invalid
+    if m.imagen = 3 then return m.top.config.perfil.cara
+    w = []
+    for each k in ["lentes", "sol", "aretes", "sombrero", "gorra"]
+        if m.lleva[k] = true then w.push(k)
+    end for
+    o = { skin: m.cara.skin, hair: m.cara.hair, tone: m.cara.tone, eyes: m.cara.eyes, mouth: m.cara.mouth, wear: w }
+    if m.imagen = 2 then o.room = m.cuarto
+    return o
+end function
+' Cada renglón: { id, t, l: opciones, n: cuál va }
+function losRenglones() as object
+    opciones = ["Inicial", "Avatar", "Cuarto"]
+    if m.foto <> "" then opciones.push("Foto")
+    r = [{ id: "nombre", t: "Nombre", l: [], n: 0 }, { id: "imagen", t: "Imagen", l: opciones, n: m.imagen }, { id: "color", t: "Color", l: ["Coral", "Naranja", "Amarillo", "Verde", "Turquesa", "Azul", "Morado", "Rosa"], n: ((m.color mod 8) + 8) mod 8 }]
+    if m.imagen = 1 then
+        r.append([{ id: "hair", t: "Cabello", l: ["Calvo", "Rapado", "Corto", "Copete", "Rizado", "Afro", "Lacio largo", "Ondulado", "Fleco", "Coleta", "Chongo", "Rizado largo"], n: m.cara.hair }, { id: "tone", t: "Color de cabello", l: ["Negro", "Castaño oscuro", "Castaño", "Rubio", "Pelirrojo", "Canoso", "Morado", "Rosa"], n: m.cara.tone }, { id: "skin", t: "Piel", l: ["Muy clara", "Clara", "Media", "Morena", "Oscura", "Muy oscura"], n: m.cara.skin }, { id: "eyes", t: "Ojos", l: ["Café", "Miel", "Verde", "Azul", "Gris", "Negro"], n: m.cara.eyes }, { id: "mouth", t: "Boca", l: ["Neutro", "Sonrisa", "Con dientes"], n: m.cara.mouth }])
+        r.append([{ id: "lentes", t: "Lentes", l: ["Sin lentes", "Lentes", "Lentes de sol"], n: m.lleva.sol = true ? 2 : m.lleva.lentes = true ? 1 : 0 }, { id: "gorro", t: "Sombrero", l: ["Sin sombrero", "Sombrero", "Gorra"], n: m.lleva.gorra = true ? 2 : m.lleva.sombrero = true ? 1 : 0 }, { id: "aretes", t: "Aretes", l: ["Sin aretes", "Con aretes"], n: m.lleva.aretes = true ? 1 : 0 }])
+    else if m.imagen = 2 then
+        c = CUARTOS() : l = [] : n = 0
+        for i = 0 to c.count() - 1
+            l.push(c[i][1])
+            if c[i][0] = m.cuarto then n = i
+        end for
+        r.push({ id: "cuarto", t: "Cuarto", l: l, n: n })
+    end if
+    return r
+end function
+function CUARTOS() as object
+    return [["sala", "Sala"], ["recamara", "Recámara"], ["comedor", "Comedor"], ["cocina", "Cocina"], ["oficina", "Oficina"], ["juegos", "Juegos"], ["ninos", "Niños"], ["jardin", "Jardín"], ["cochera", "Cochera"], ["gimnasio", "Gimnasio"]]
+end function
+sub arma()
+    m.r = losRenglones() : avatar(m.grande, { nombre: m.nombre.trim() = "" ? "?" : m.nombre, color: m.color, cara: cara_(), foto: m.imagen = 3 ? m.foto : "" }, 340) : m.quien.text = m.nombre.trim() = "" ? "Sin nombre" : m.nombre
+    ' Los renglones se crean una vez y después solo cambian de texto
+    while m.dibujos.count() < m.r.count()
+        g = m.g.createChild("Group") : g.translation = [0, m.dibujos.count() * 72] : d = { g: g, f: caja(g, "r24", 0, 0, 1080, 64, "0xFFFFFF14"), t: letrero(g, "", 32, 0, 28, "semibold", "0xFFFFFFFF", 420), v: letrero(g, "", 520, 0, 28, "medium", SUAVE(), 460), a: icono(g, "chevron_left", 466, 14, 36), b: icono(g, "chevron_right", 1000, 14, 36) } : d.t.height = 64 : d.t.vertAlign = "center" : d.v.height = 64 : d.v.vertAlign = "center" : d.v.horizAlign = "center" : m.dibujos.push(d)
+    end while
+    l = [{ id: "guardar", texto: m.nuevo ? "Crear" : "Guardar", icono: "check", fuerte: true }]
+    if m.imagen = 1 then l.push({ id: "azar", texto: "Al azar", icono: "casino" })
+    if not m.nuevo then l.push({ id: "borrar", texto: "Borrar perfil" })
+    ponPildoras(m.pil, l) : m.i = menor(m.i, m.r.count() - 1) : pinta()
+end sub
+sub pinta()
+    for i = 0 to m.dibujos.count() - 1
+        d = m.dibujos[i] : d.g.visible = i < m.r.count()
+        if d.g.visible then
+            x = m.r[i] : on = i = m.i : c = on ? TINTA() : "0xFFFFFFFF" : d.t.text = x.t : d.v.text = x.id = "nombre" ? (m.nombre = "" ? "Escribir" : m.nombre) : x.l[Int(mayor(0, menor(x.l.count() - 1, x.n)))]
+            d.f.blendColor = on ? "0xFFFFFFFF" : "0xFFFFFF14" : d.t.color = c : d.v.color = on ? TINTA() : SUAVE() : d.a.visible = on and x.id <> "nombre" : d.b.visible = d.a.visible : d.a.blendColor = c : d.b.blendColor = c
+        end if
+    end for
+    pintaPildoras(m.pil, m.i < 0)
+end sub
+sub mueve(d as integer)
+    x = m.r[m.i] : n = x.l.count()
+    if n = 0 then return
+    v = (x.n + d + n) mod n : k = x.id
+    if k = "imagen" then
+        m.imagen = v
+    else if k = "color" then
+        m.color = v
+    else if k = "lentes" then
+        m.lleva.lentes = v = 1 : m.lleva.sol = v = 2
+    else if k = "gorro" then
+        m.lleva.sombrero = v = 1 : m.lleva.gorra = v = 2
+    else if k = "aretes" then
+        m.lleva.aretes = v = 1
+    else if k = "cuarto" then
+        c = CUARTOS() : deCuarto = m.nombre = ""
+        for each q in c
+            if q[1] = m.nombre then deCuarto = true
+        end for
+        m.cuarto = c[v][0]
+        if m.nuevo and deCuarto then m.nombre = c[v][1]
+    else
+        m.cara[k] = v
+    end if
+    arma()
+end sub
+sub azar()
+    m.cara = { skin: rnd(6) - 1, hair: rnd(12) - 1, tone: rnd(8) - 1, eyes: rnd(6) - 1, mouth: rnd(3) - 1 } : m.lleva = {}
+    if rnd(4) = 1 then m.lleva[rnd(2) = 1 ? "lentes" : "sol"] = true
+    if rnd(4) = 1 then m.lleva[rnd(2) = 1 ? "sombrero" : "gorra"] = true
+    if rnd(4) = 1 then m.lleva.aretes = true
+    arma()
+end sub
+
+' El nombre se escribe en el teclado del Roku
+
+sub escribe()
+    d = CreateObject("roSGNode", "StandardKeyboardDialog") : d.title = "Nombre" : d.text = m.nombre : d.buttons = ["Listo", "Cancelar"] : d.observeFieldScoped("buttonSelected", "escrito") : d.observeFieldScoped("wasClosed", "cerrado") : m.dialogo = d : m.top.getScene().dialog = d
+end sub
+sub escrito()
+    if m.dialogo = invalid then return
+    if m.dialogo.buttonSelected = 0 then
+        s = "" : antes = " " ' mayúscula al principio de cada palabra
+        for i = 1 to menor(24, len(m.dialogo.text.trim()))
+            c = mid(m.dialogo.text.trim(), i, 1) : s = s + (antes = " " ? ucase(c) : c) : antes = c
+        end for
+        m.nombre = s : m.mal.text = ""
+    end if
+    m.dialogo.close = true
+end sub
+sub cerrado()
+    m.dialogo = invalid : arma() : aquiFoco()
+end sub
+
+sub guarda()
+    if m.nombre.trim() = "" then
+        m.mal.text = "Escribe un nombre para guardar." : return
+    end if
+    if m.ocupado then return
+    m.ocupado = true : m.mal.text = "Guardando…" : ordenar_({ f: "guardaPerfil", perfil: { id: m.id, nombre: m.nombre.trim(), color: m.color, cara: cara_(), sinFoto: m.foto <> "" and m.imagen <> 3 } })
+end sub
+sub hecho()
+    if not m.ocupado then return
+    m.ocupado = false : h = m.global.cuenta.hecho
+    if h.bien then hacer({ que: "atras" }) else m.mal.text = h.texto
+end sub
+' Lo que se contestó en una pregunta
+sub avisa()
+    a = m.top.avisa
+    if a = invalid then return
+    if a.f = "guardar" then
+        guarda()
+    else if a.f = "salir" then
+        hacer({ que: "atras" })
+    else if a.f = "borrar" and not m.ocupado then
+        m.ocupado = true : m.mal.text = "Borrando…" : ordenar_({ f: "borraPerfil", id: m.id })
+    end if
+end sub
+function tomaFoco() as boolean
+    aquiFoco() : pinta() : return true
+end function
+function vuelve() as boolean
+    return tomaFoco()
+end function
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return false
+    if m.ocupado then return true
+    if k = "back" then
+        if huella() = m.antes then return false
+        hacer({ que: "pregunta", titulo: "¿Guardar los cambios?", lineas: [{ t: "Guardar", accion: { que: "avisa", f: "guardar" } }, { t: "Salir sin guardar", accion: { que: "avisa", f: "salir" } }] }) : return true
+    end if
+    if m.i < 0 then
+        r = teclaPildoras(m.pil, k)
+        if r = "guardar" then
+            guarda()
+        else if r = "azar" then
+            azar()
+        else if r = "borrar" then
+            hacer({ que: "pregunta", titulo: "¿Borrar a " + m.antesNombre + "?", texto: "Se borran su lista y lo que lleva visto en todos los aparatos.", lineas: [{ t: "Cancelar" }, { t: "Borrar perfil", accion: { que: "avisa", f: "borrar" } }] })
+        else if k = "down" then
+            m.i = 0 : pinta()
+        end if
+        return true
+    end if
+    if k = "up" or k = "down" then
+        m.i = menor(m.r.count() - 1, m.i + (k = "up" ? -1 : 1)) : pinta()
+    else if k = "OK" and m.r[m.i].id = "nombre" then
+        escribe()
+    else if k = "left" or k = "right" or k = "OK" then
+        mueve(k = "left" ? -1 : 1)
+    end if
+    return true
+end function

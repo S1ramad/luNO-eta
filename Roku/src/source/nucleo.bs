@@ -1,0 +1,451 @@
+' Lo mismo que LunetaCore en Swift y que las apps de Google TV y Samsung. Los nombres que viajan son los del addon y los de la base de datos.
+function VERSION() as string
+    return "0.9.1"
+end function
+function FABRICA() as string
+    return "https://tu-addon.example.com"
+end function
+function NUEVO() as string
+    return "Lo Más Nuevo"
+end function
+
+' Valores que llegan de la red: pueden faltar o venir de otro tipo
+function tx(v as dynamic) as string
+    if v = invalid then return ""
+    k = type(v)
+    if k = "String" or k = "roString" then return v
+    if k = "Integer" or k = "roInt" or k = "roInteger" or k = "LongInteger" or k = "roLongInteger" then return v.toStr()
+    if k = "Float" or k = "roFloat" or k = "Double" or k = "roDouble" then return v.toStr()
+    return ""
+end function
+function nm(v as dynamic) as double
+    k = type(v)
+    if k = "Integer" or k = "roInt" or k = "roInteger" or k = "LongInteger" or k = "roLongInteger" or k = "Float" or k = "roFloat" or k = "Double" or k = "roDouble" then return v
+    if k = "String" or k = "roString" then return val(v)
+    return 0
+end function
+function si(v as dynamic) as boolean
+    k = type(v)
+    if k = "Boolean" or k = "roBoolean" then return v
+    return false
+end function
+function li(v as dynamic) as object
+    if type(v) = "roArray" then return v
+    return []
+end function
+function aa(v as dynamic) as dynamic
+    if type(v) = "roAssociativeArray" then return v
+    return invalid
+end function
+function palabras(v as dynamic) as object
+    o = []
+    for each x in li(v)
+        if tx(x) <> "" then o.push(tx(x))
+    end for
+    return o
+end function
+function leer(s as string) as dynamic
+    if s = "" then return invalid
+    return parseJson(s, "i")
+end function
+function cj(v as dynamic) as string
+    return formatJson(v)
+end function
+function menor(a as dynamic, b as dynamic) as dynamic
+    if a < b then return a
+    return b
+end function
+function mayor(a as dynamic, b as dynamic) as dynamic
+    if a > b then return a
+    return b
+end function
+function junta(l as object, con as string) as string
+    s = ""
+    for each x in l
+        if x <> "" then
+            if s <> "" then s = s + con
+            s = s + x
+        end if
+    end for
+    return s
+end function
+function parte(l as object, desde as integer, cuantos as integer) as object
+    o = []
+    for i = desde to menor(l.count(), desde + cuantos) - 1
+        o.push(l[i])
+    end for
+    return o
+end function
+
+' Fechas: siempre como "2026-12-27T21:39:32.123Z", así se comparan como texto
+function dos(n as integer) as string
+    if n < 10 then return "0" + n.toStr()
+    return n.toStr()
+end function
+function ahora() as string
+    d = CreateObject("roDateTime")
+    s = (1000 + d.getMilliseconds()).toStr()
+    return left(d.toISOString(), 19) + "." + mid(s, 2) + "Z"
+end function
+function fecha(v as dynamic) as string
+    s = tx(v)
+    if len(s) < 19 then return ""
+    ms = "000"
+    if mid(s, 20, 1) = "." then
+        ms = "" : i = 21
+        while i <= len(s) and len(ms) < 3 and instr(1, "0123456789", mid(s, i, 1)) > 0
+            ms = ms + mid(s, i, 1) : i = i + 1
+        end while
+        while len(ms) < 3 : ms = ms + "0" : end while
+    end if
+    return left(s, 10) + "T" + mid(s, 12, 8) + "." + ms + "Z"
+end function
+function segundos(s as string) as integer
+    d = CreateObject("roDateTime") : d.fromISO8601String(left(s, 19) + "Z") : return d.asSeconds()
+end function
+function haceSegundos(s as string, n as integer) as string
+    d = CreateObject("roDateTime") : d.fromSeconds(segundos(s) - n) : return left(d.toISOString(), 19) + ".000Z"
+end function
+function dias(s as string) as float
+    d = CreateObject("roDateTime") : return (d.asSeconds() - segundos(s)) / 86400
+end function
+function hoy() as integer
+    d = CreateObject("roDateTime") : d.toLocalTime() : return d.asSeconds() \ 86400
+end function
+function reloj(v as dynamic) as string
+    s = Int(mayor(0, v)) : h = s \ 3600 : m_ = (s \ 60) mod 60
+    if h > 0 then return h.toStr() + ":" + dos(m_) + ":" + dos(s mod 60)
+    return m_.toStr() + ":" + dos(s mod 60)
+end function
+function queda(p as dynamic, d as dynamic) as string
+    l = mayor(1, Int((d - p) / 60 + 0.5))
+    if l >= 60 then return (l \ 60).toStr() + " h " + (l mod 60).toStr() + " min"
+    return l.toStr() + " min"
+end function
+
+' TMDB entrega fondos gigantes en "original"; se pide el tamaño justo
+function foto(u as dynamic, t as string) as string
+    s = tx(u) : i = instr(1, s, "image.tmdb.org/t/p/")
+    if i = 0 then return s
+    r = mid(s, i + 19) : j = instr(1, r, "/")
+    if j = 0 then return s
+    return left(s, i + 18) + t + mid(r, j)
+end function
+
+' ¿Este Roku dibuja a 720p? Entonces le bastan fotos más chicas
+function chica() as boolean
+    if m.chica = invalid then
+        d = CreateObject("roDeviceInfo") : m.chica = d.getUIResolution().height < 1080 or left(d.getVideoMode(), 3) = "720" or d.getModel() = "D209X"
+    end if
+    return m.chica
+end function
+function talla(que as string) as string
+    if que = "poster" or que = "cara" then return chica() ? "w185" : "w342"
+    return chica() ? "w300" : "w500"
+end function
+' Para ver en la consola del Roku cuánto tarda cada cosa. Solo nombres y tiempos
+sub tardo(que as string, desde as object)
+    print "LUNETA "; que; " "; desde.totalMilliseconds(); " ms"
+end sub
+function cronometro() as object
+    c = CreateObject("roTimespan") : c.mark() : return c
+end function
+
+' Títulos
+
+function episodio(o as dynamic) as dynamic
+    if aa(o) = invalid or tx(o.id) = "" then return invalid
+    n = Int(nm(o.episode)) : nombre = tx(o.title)
+    if nombre = "" then nombre = tx(o.name)
+    if nombre = "" then nombre = "Episodio " + n.toStr()
+    return { id: tx(o.id), nombre: nombre, temporada: Int(nm(o.season)), numero: n, texto: tx(o.overview), foto: tx(o.thumbnail), sale: tx(o.released) }
+end function
+function clave_(e as object) as string
+    return "T" + e.temporada.toStr() + " E" + e.numero.toStr()
+end function
+' ¿Ya se estrenó? Sin fecha se asume que sí
+function salio(e as object) as boolean
+    if len(e.sale) < 10 then return true
+    s = e.sale
+    if len(s) < 19 then s = left(s, 10) + "T00:00:00Z"
+    return fecha(s) <= ahora()
+end function
+function titulo(o as dynamic) as dynamic
+    if aa(o) = invalid or tx(o.id) = "" then return invalid
+    if tx(o.type) <> "movie" and tx(o.type) <> "series" then return invalid
+    e = []
+    for each v in li(o.videos)
+        x = episodio(v)
+        if x <> invalid then e.push(x)
+    end for
+    n = tx(o.name)
+    if n = "" then n = "Sin título"
+    return { id: tx(o.id), tipo: tx(o.type), nombre: n, poster: tx(o.poster), fondo: tx(o.background), logo: tx(o.logo), texto: tx(o.description), anio: tx(o.releaseInfo), nota: tx(o.imdbRating), dura: tx(o.runtime), generos: palabras(o.genres), reparto: palabras(o.cast), episodios: e, plataformas: palabras(o.platforms), original: tx(o.original) }
+end function
+function titulos(l as dynamic, tope = 1000 as integer) as object
+    o = [] : ya = {}
+    for each x in li(l)
+        t = titulo(x)
+        if t <> invalid and not ya.doesExist(t.id) then
+            ya[t.id] = true : o.push(t)
+            if o.count() >= tope then return o
+        end if
+    end for
+    return o
+end function
+' El texto se arma a mano para que las mayúsculas de las claves salgan tal cual
+function campo(k as string, v as string) as string
+    if v = "" then return ""
+    return "," + chr(34) + k + chr(34) + ":" + cj(v)
+end function
+function tituloJson(t as object) as string
+    q = chr(34)
+    return "{" + q + "id" + q + ":" + cj(t.id) + campo("type", t.tipo) + campo("name", t.nombre) + campo("poster", t.poster) + campo("background", t.fondo) + campo("logo", t.logo) + campo("description", t.texto) + campo("releaseInfo", t.anio) + campo("imdbRating", t.nota) + campo("runtime", t.dura) + campo("original", t.original) + "," + q + "genres" + q + ":" + cj(t.generos) + "," + q + "cast" + q + ":" + cj(t.reparto) + "," + q + "videos" + q + ":[]," + q + "platforms" + q + ":" + cj(t.plataformas) + "}"
+end function
+function episodioJson(e as dynamic) as string
+    if e = invalid then return "null"
+    q = chr(34)
+    return "{" + q + "id" + q + ":" + cj(e.id) + campo("title", e.nombre) + "," + q + "season" + q + ":" + e.temporada.toStr() + "," + q + "episode" + q + ":" + e.numero.toStr() + campo("overview", e.texto) + campo("thumbnail", e.foto) + campo("released", e.sale) + "}"
+end function
+' Ligero, para guardar: sin episodios
+function ligero(t as object) as object
+    o = {}
+    o.append(t) : o.episodios = [] : return o
+end function
+' Los especiales (temporada 0) van al final
+function temporadas(t as object) as object
+    ya = {} : l = [] : fin = []
+    for each e in t.episodios
+        k = e.temporada.toStr()
+        if not ya.doesExist(k) then
+            ya[k] = true
+            if e.temporada > 0 then l.push(e.temporada) else fin.push(e.temporada)
+        end if
+    end for
+    l.sort() : l.append(fin) : return l
+end function
+function enTemporada(t as object, n as integer) as object
+    l = []
+    for each e in t.episodios
+        if e.temporada = n then l.push(e)
+    end for
+    l.sortBy("numero") : return l
+end function
+function despues(t as object, e as object) as dynamic
+    encontrado = false
+    for each s in temporadas(t)
+        if s > 0 then
+            for each x in enTemporada(t, s)
+                if encontrado then return x
+                if x.id = e.id then encontrado = true
+            end for
+        end if
+    end for
+    return invalid
+end function
+function datos(t as object) as string
+    return junta([t.generos.count() > 0 ? t.generos[0] : "", t.anio, t.dura], "  ·  ")
+end function
+function versionDe(o as dynamic) as dynamic
+    if aa(o) = invalid then return invalid
+    u = tx(o.url)
+    if lcase(left(u, 4)) <> "http" then return invalid
+    n = tx(o.name)
+    if n = "" then n = tx(o.title)
+    if n = "" then n = "Ver"
+    h = aa(o.behaviorHints) : archivo = "" : pesa = 0#
+    if h <> invalid then
+        archivo = tx(h.filename) : pesa = nm(h.videoSize)
+    end if
+    peso = ""
+    if pesa >= 1000000000 then
+        x = Int(pesa / 100000000 + 0.5) : peso = (x \ 10).toStr() + "." + (x mod 10).toStr() + " GB"
+    else if pesa > 0 then
+        peso = Int(pesa / 1000000 + 0.5).toStr() + " MB"
+    end if
+    return { nombre: n.replace(chr(10), " "), url: u, archivo: archivo, peso: peso, latino: instr(1, lcase(n), "latino") > 0, duda: si(o.dudoso), clave: left(archivo = "" ? n : archivo, 300) }
+end function
+
+' Plataformas y listas
+
+function manifiesto(o as object) as object
+    orden = [NUEVO(), "Netflix", "Disney+", "HBO Max", "Prime Video", "Paramount+", "ViX", "Crunchyroll", "Apple TV+"] : por = {} : estantes = []
+    for each c in li(o.catalogs)
+        if aa(c) <> invalid and tx(c.id) <> "" then
+            p = tx(c.name).split(" · ")
+            if p.count() = 2 then
+                if not por.doesExist(p[0]) then
+                    lugar = 100 + estantes.count()
+                    for i = 0 to orden.count() - 1
+                        if orden[i] = p[0] then lugar = i
+                    end for
+                    codigo = "" : q = tx(c.id).split(".")
+                    if q.count() = 3 and q[0] = "mix" and p[0] <> NUEVO() then codigo = q[1]
+                    e = { nombre: p[0], codigo: codigo, listas: [], lugar: lugar } : por[p[0]] = e : estantes.push(e)
+                end if
+                por[p[0]].listas.push({ nombre: p[1], id: tx(c.id), clase: tx(c.type) })
+            end if
+        end if
+    end for
+    estantes.sortBy("lugar") : videos = false
+    for each r in li(o.resources)
+        if tx(r) = "stream" then videos = true
+        if aa(r) <> invalid and tx(r.name) = "stream" then videos = true
+    end for
+    n = tx(o.name)
+    return { nombre: n = "" ? "Addon" : n, estantes: estantes, videos: videos }
+end function
+' Las arma el addon con el mismo código. Con "en", solo lo de esa plataforma
+function lista(tipo as string, que as string, genero = "todo" as string, en = "" as string) as string
+    s = "lun." + (tipo = "movie" ? "m" : "t") + "." + que + "." + genero
+    if en <> "" then s = s + "." + en
+    return s
+end function
+function GENEROS() as object
+    return [["accion", "Acción", "FFB36B", "E2412E", ""], ["comedia", "Comedia", "7DE8FF", "7CD85A", ""], ["drama", "Drama", "D9CDB8", "3E8FE0", ""], ["terror", "Terror", "FF8A7A", "9E1230", ""], ["scifi", "Ciencia ficción", "7FE3FF", "4B5BEF", ""], ["romance", "Romance", "FFC2D6", "E8507F", ""], ["suspenso", "Suspenso", "B9D3E6", "2F7C8F", ""], ["animacion", "Animación", "FFE07A", "F07F2D", ""], ["anime", "Anime", "FF9DF0", "6A35E8", ""], ["fantasia", "Fantasía", "8FF0E4", "F08A4B", ""], ["crimen", "Crimen", "F2C46D", "8C3B2A", ""], ["aventura", "Aventura", "B5EE8E", "1F9A7A", ""], ["familia", "Familia", "FFD98A", "4FB6E8", ""], ["documentales", "Documentales", "CDE9C4", "3C8C6B", ""], ["coreanas", "Coreanas", "FFB8C9", "5B6FE6", ""], ["mexicanas", "Mexicanas", "FFC46B", "D8366E", ""], ["independiente", "Independiente", "A9C0FF", "D9705C", "movie"], ["reality", "Reality", "FFF08A", "E8478F", "series"], ["historia", "Historia", "E9D2A6", "9A6A35", ""], ["guerra", "Guerra", "C9CFAE", "5F6B3A", ""], ["musica", "Música", "F3A6FF", "3F63F0", "movie"], ["western", "Western", "FFD08A", "B5532A", ""]]
+end function
+function filasDeGenero(g as object) as object
+    o = []
+    for each r in [["Top 10 películas", "movie", "top"], ["Top 10 series", "series", "top"], ["Novedades en películas", "movie", "nuevo"], ["Novedades en series", "series", "nuevo"], ["Películas aclamadas por la crítica", "movie", "crit"], ["Series aclamadas por la crítica", "series", "crit"], ["Películas poco conocidas", "movie", "joyas"], ["Series poco conocidas", "series", "joyas"]]
+        if g[4] = "" or g[4] = r[1] then o.push({ nombre: r[0], lista: lista(r[1], r[2], g[0]), top: r[2] = "top" })
+    end for
+    return o
+end function
+function categoriasDe(tipo as string) as object
+    if tipo = "movie" then return [["suspenso", "Suspenso que te atrapa", "suspenso crimen"], ["comedia", "Para reírte un rato", "comedia"], ["accion", "Acción sin descanso", "accion aventura"], ["hechos", "Basadas en hechos reales", "historia drama guerra"], ["terror", "Terror para no dormir", "terror"], ["mente", "Ciencia ficción alucinante", "scifi"], ["romcom", "Comedias románticas", "romance comedia"], ["familia", "Para ver en familia", "familia animacion"], ["clasicos", "Clásicos que hay que ver", "drama crimen"]]
+    return [["maraton", "Terminadas, para maratonear", "drama suspenso"], ["crimen", "Crimen y misterio", "crimen suspenso"], ["comedias", "Series de comedia", "comedia"], ["miniseries", "Miniseries para un fin de semana", "drama historia"], ["fantasia", "Otros mundos", "fantasia scifi aventura"], ["kdrama", "Dramas coreanos", "romance drama"], ["anime", "Anime imperdible", "animacion anime"], ["drama", "Dramas que enganchan", "drama"]]
+end function
+' Primero lo que más va con el perfil; el resto rota cada día. Alterna películas y series
+function categorias(gusto as object, dia as integer, en = "" as string) as object
+    dosListas = []
+    for each tipo in ["movie", "series"]
+        l = categoriasDe(tipo) : o = []
+        for i = 0 to l.count() - 1
+            mejor = 0
+            for each g in l[i][2].split(" ")
+                for j = 0 to gusto.count() - 1
+                    if gusto[j] = g then mejor = mayor(mejor, 1 / (j + 1))
+                end for
+            end for
+            o.push({ nombre: l[i][1], lista: lista(tipo, "cat", l[i][0], en), top: false, peso: -(mejor + ((i * 7 + dia) mod l.count()) / l.count() * 0.3) })
+        end for
+        o.sortBy("peso") : dosListas.push(o)
+    end for
+    return alterna(dosListas[0], dosListas[1])
+end function
+' Una y una
+function alterna(a as object, b as object) as object
+    o = []
+    for i = 0 to mayor(a.count(), b.count()) - 1
+        if i < a.count() then o.push(a[i])
+        if i < b.count() then o.push(b[i])
+    end for
+    return o
+end function
+
+' Red
+
+function esc(s as string) as string
+    return s.encodeUriComponent().replace("%3A", ":")
+end function
+function problema(que as string, texto as string, detalle = "" as string) as object
+    return { error: true, que: que, texto: texto, detalle: detalle }
+end function
+function fallo(v as dynamic) as boolean
+    return aa(v) <> invalid and v.doesExist("error")
+end function
+' Regresa { codigo, texto }. codigo 0: no hubo conexión
+function red(url as string, o = {} as object) as object
+    port = CreateObject("roMessagePort") : x = CreateObject("roUrlTransfer") : x.setMessagePort(port) : x.setUrl(url)
+    x.setCertificatesFile("common:/certs/ca-bundle.crt") : x.initClientCertificates() : x.enableEncodings(true) : x.retainBodyOnError(true)
+    if o.cabeceras <> invalid then
+        for each k in o.cabeceras
+            x.addHeader(k, o.cabeceras[k])
+        end for
+    end if
+    if o.archivo <> invalid then
+        bien = x.asyncGetToFile(o.archivo)
+    else if o.metodo <> invalid and o.metodo <> "GET" then
+        x.setRequest(o.metodo) : bien = x.asyncPostFromString(o.cuerpo = invalid ? "" : o.cuerpo)
+    else
+        bien = x.asyncGetToString()
+    end if
+    if not bien then return { codigo: 0, texto: "" }
+    e = wait(o.espera = invalid ? 45000 : o.espera, port)
+    if type(e) <> "roUrlEvent" then
+        x.asyncCancel() : return { codigo: 0, texto: "" }
+    end if
+    c = e.getResponseCode()
+    if c < 0 then return { codigo: 0, texto: "" }
+    s = e.getString() : return { codigo: c, texto: s = invalid ? "" : s }
+end function
+function sinRed() as object
+    return problema("sinRed", "No hay conexión. Revisa el internet de tu Roku e intenta de nuevo.")
+end function
+
+' Addon. base puede traer la clave privada: nunca se imprime ni se registra
+
+function addonLee(r as object) as object
+    if r.codigo = 0 then return sinRed()
+    if r.codigo = 404 then return problema("servidor", "El addon no encontró esto (404).")
+    if r.codigo <> 200 then return problema("servidor", "El addon respondió con un error (" + r.codigo.toStr() + "). Intenta de nuevo.")
+    o = leer(r.texto)
+    if aa(o) = invalid then return problema("datos", "El addon mandó datos que la app no entiende.")
+    return o
+end function
+function addon(base as string, camino as string) as object
+    return addonLee(red(base + camino))
+end function
+function addonLink(l as string) as string
+    s = l.trim()
+    if lcase(left(s, 10)) = "stremio://" then s = "https://" + mid(s, 11)
+    if lcase(left(s, 4)) <> "http" then s = "https://" + s
+    for each f in ["/manifest.json", "/configure", "/"]
+        if len(s) > len(f) and right(s, len(f)) = f then s = left(s, len(s) - len(f))
+    end for
+    i = instr(1, s, "://")
+    if i = 0 or instr(1, s, "?") > 0 or instr(1, mid(s, i + 3).split("/")[0], ".") = 0 then return ""
+    return s
+end function
+' Las listas de géneros y categorías siempre salen del addon de fábrica. Lo ya bajado se guarda mientras la app esté abierta
+function catalogo(base as string, id as string, clase as string, saltar = 0 as integer, tope = 1000 as integer) as object
+    if left(id, 4) = "lun." then base = FABRICA()
+    f = "tmp:/c_" + id.replace("/", "_").replace(":", "_") + "_" + saltar.toStr() + ".json"
+    ' El primer renglón dice de qué lista es; si no coincide se vuelve a pedir
+    if CreateObject("roFileSystem").exists(f) then
+        s = readAsciiFile(f) : k = id + chr(10)
+        if left(s, len(k)) = k then
+            o = aa(leer(mid(s, len(k) + 1)))
+            if o <> invalid then return titulos(o.metas, tope)
+        end if
+    end if
+    r = red(base + "/catalog/" + esc(clase) + "/" + esc(id) + (saltar > 0 ? "/skip=" + saltar.toStr() : "") + ".json") : o = addonLee(r)
+    if fallo(o) then return o
+    l = titulos(o.metas, tope)
+    if l.count() > 0 then writeAsciiFile(f, id + chr(10) + r.texto)
+    return l
+end function
+function encontrados(o as object) as object
+    if fallo(o) then return o
+    l = []
+    for each x in li(o.results)
+        if aa(x) <> invalid and tx(x.name) <> "" and tx(x.id) <> "" then
+            t = titulo({ id: "tmdb:" + tx(x.id), type: tx(x.t) = "movie" ? "movie" : "series", name: tx(x.name) }) : t.poster = foto(x.poster, "w500") : t.anio = tx(x.year) : l.push(t)
+        end if
+    end for
+    return l
+end function
+function paraTi(senales as object, platforma as string) as object
+    q = chr(34) : c = "{" + q + "s" + q + ":" + cj(senales.s) + "," + q + "x" + q + ":" + cj(senales.x)
+    if platforma <> "" then c = c + "," + q + "p" + q + ":" + cj(platforma)
+    o = addonLee(red(FABRICA() + "/luneta/parati", { metodo: "POST", cuerpo: c + "}", cabeceras: { "Content-Type": "application/json" } }))
+    if fallo(o) then return o
+    porque = []
+    for each b in li(o.because)
+        if aa(b) <> invalid and tx(b.id) <> "" then porque.push({ id: tx(b.id), titulos: titulos(b.metas) })
+    end for
+    return { todos: alterna(titulos(o.movies), titulos(o.series)), porque: porque, gusto: palabras(o.taste) }
+end function
+function nadaParaTi() as object
+    return { todos: [], porque: [], gusto: [] }
+end function

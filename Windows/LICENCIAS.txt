@@ -1,0 +1,7 @@
+Luneta para Windows usa estas piezas de otros:
+
+VLC (libVLC 3.0.24), de VideoLAN. Licencia LGPL 2.1; algunas de sus piezas, GPL 2. Código: https://www.videolan.org/vlc/download-sources.html
+LibVLCSharp 3.10.2, de VideoLAN. Licencia LGPL 2.1. Código: https://code.videolan.org/videolan/LibVLCSharp
+Microsoft Edge WebView2, de Microsoft. Licencia de su SDK: https://www.nuget.org/packages/Microsoft.Web.WebView2
+FFmpeg (en cuadro.wasm). Licencia LGPL 2.1. Código: https://ffmpeg.org
+Preact, licencia MIT. Material Design Icons, licencia Apache 2.0. Inter, licencia SIL OFL 1.1.

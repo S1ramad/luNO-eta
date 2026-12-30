@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Renglones para escoger uno, uno debajo de otro: ajustes, preguntas y paneles del reproductor -->
+<component name="Lista" extends="Group">
+    <interface>
+        <field id="ancho" type="float" value="600" />
+        <field id="alto" type="float" value="800" />
+        <field id="paso" type="float" value="78" />
+        <field id="barras" type="boolean" value="false" />
+        <field id="lineas" type="array" onChange="arma" alwaysNotify="true" />
+        <field id="indice" type="integer" value="0" onChange="pinta" alwaysNotify="true" />
+        <field id="elegida" type="assocarray" alwaysNotify="true" />
+        <field id="total" type="float" value="0" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/dibujo.bs" />
+    <script type="text/brightscript" uri="Lista.bs" />
+</component>

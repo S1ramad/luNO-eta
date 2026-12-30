@@ -1,0 +1,1 @@
+{"name":"luneta-roku","private":true,"version":"0.7.3","scripts":{"build":"bash armar.sh","test":"node pruebas/cripto.mjs"},"devDependencies":{"brighterscript":"0.73.10","brs-node":"2.7.3"}}

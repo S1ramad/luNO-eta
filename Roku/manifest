@@ -1,0 +1,14 @@
+title=Luneta
+subtitle=Películas y series
+major_version=0
+minor_version=9
+build_version=7
+mm_icon_focus_fhd=pkg:/imagenes/icono_fhd.png
+mm_icon_focus_hd=pkg:/imagenes/icono_hd.png
+splash_screen_fhd=pkg:/imagenes/inicio.png
+splash_screen_hd=pkg:/imagenes/inicio.png
+splash_color=#0B0D14
+splash_min_time=300
+ui_resolutions=fhd
+rsg_version=1.2
+supports_input_launch=0

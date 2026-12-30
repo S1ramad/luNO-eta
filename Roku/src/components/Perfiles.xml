@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="Perfiles" extends="Group">
+    <interface>
+        <field id="config" type="assocarray" onChange="empieza" />
+        <field id="accion" type="assocarray" alwaysNotify="true" />
+        <field id="arriba" type="boolean" value="true" />
+        <function name="tomaFoco" />
+        <function name="vuelve" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/dibujo.bs" />
+    <script type="text/brightscript" uri="Perfiles.bs" />
+</component>

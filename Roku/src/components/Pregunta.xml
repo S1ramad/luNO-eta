@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="Pregunta" extends="Group">
+    <interface>
+        <field id="config" type="assocarray" onChange="arma" />
+        <field id="accion" type="assocarray" alwaysNotify="true" />
+        <function name="tomaFoco" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/dibujo.bs" />
+    <script type="text/brightscript" uri="Pregunta.bs" />
+</component>
