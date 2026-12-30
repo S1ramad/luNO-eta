@@ -23,7 +23,7 @@ struct DeviceRow: View {
                 }
                 .lineLimit(1)
                 if let account { Text(account).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
-                Text("\(device.system), Luneta \(device.app)").font(.footnote).foregroundStyle(.secondary)
+                Text("\(device.system), luNO-eta \(device.app)").font(.footnote).foregroundStyle(.secondary)
                 Text(isThis ? "En uso" : ago(device.seen)).font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -106,7 +106,7 @@ struct HistoryView: View {
 
 // MARK: Hub
 
-/// Solo lo ve quien administra Luneta; el servidor lo vuelve a revisar en cada consulta.
+/// Solo lo ve quien administra luNO-eta; el servidor lo vuelve a revisar en cada consulta.
 struct HubView: View {
     @Environment(AppModel.self) private var model
     @State private var list: [Access]?
@@ -270,7 +270,7 @@ private struct BlockButton: View {
             let on = device.blocked == true
             Button(on ? "Desbloquear" : "Bloquear") { if on { run(false) } else { ask = true } }
                 .buttonStyle(.bordered).tint(on ? .gray : .red).disabled(busy).accessibilityLabel("\(on ? "Desbloquear" : "Bloquear") \(device.kind)").accessibilityIdentifier("bloquear")
-                .confirmationDialog("¿Bloquear este \(device.kind)?", isPresented: $ask, titleVisibility: .visible) { Button("Bloquear", role: .destructive) { run(true) } } message: { Text("Se cierra su sesión y no puede volver a entrar a Luneta hasta que lo desbloquees.") }
+                .confirmationDialog("¿Bloquear este \(device.kind)?", isPresented: $ask, titleVisibility: .visible) { Button("Bloquear", role: .destructive) { run(true) } } message: { Text("Se cierra su sesión y no puede volver a entrar a luNO-eta hasta que lo desbloquees.") }
         }
     }
     private func run(_ on: Bool) {
@@ -356,7 +356,7 @@ private struct InviteForm: View {
                 Section {
                     TextField("Correo", text: $email).emailKeys().noCaps().autocorrectionDisabled().accessibilityIdentifier("correo-invitado")
                     TextField("Nombre o nota (opcional)", text: $note)
-                } footer: { if let error { Text(error).foregroundStyle(Color.coral) } else { Text("Pídele que cree su cuenta en Luneta con este mismo correo.") } }
+                } footer: { if let error { Text(error).foregroundStyle(Color.coral) } else { Text("Pídele que cree su cuenta en luNO-eta con este mismo correo.") } }
             }
             .navigationTitle("Invitar").inlineTitle()
             .toolbar {

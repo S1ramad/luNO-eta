@@ -112,7 +112,7 @@ public enum CloudError: LocalizedError, Equatable {
         case .exists: "Ya hay una cuenta con ese correo. Inicia sesión o recupera tu contraseña."
         case .googleFailed: "No se pudo entrar con Google. Intenta de nuevo."
         case .qrExpired: "Ese código ya venció. Pide uno nuevo en la pantalla y escanéalo otra vez."
-        case .blocked: "Este aparato está bloqueado en Luneta. Pídele a quien te invitó que lo desbloquee."
+        case .blocked: "Este aparato está bloqueado en luNO-eta. Pídele a quien te invitó que lo desbloquee."
         case .profileLimit: "Puedes tener hasta \(Profile.limit) perfiles."
         case .server(let code, _): "Tu cuenta no respondió bien (\(code)). Intenta en un momento."
         }

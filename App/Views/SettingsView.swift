@@ -43,7 +43,7 @@ struct LinkSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 18) {
-                Text("El addon que trae Luneta muestra catálogos y fichas. Para reproducir, pega tu link personal. Con tu cuenta, llega solo a tus otros aparatos.")
+                Text("El addon que trae luNO-eta muestra catálogos y fichas. Para reproducir, pega tu link personal. Con tu cuenta, llega solo a tus otros aparatos.")
                     .font(.system(size: 16)).foregroundStyle(Color.suave).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 LinkForm(button: "Agregar") { dismiss() }
                 Spacer(minLength: 0)
@@ -69,7 +69,7 @@ struct SettingsView: View {
         switch model.source {
         case .own: (model.email != nil ? "Tu link se guarda en tu cuenta y llega solo a tus otros aparatos." : "Tu link se guarda en el llavero de este aparato.") + " No se lo compartas a nadie: trae tu acceso para reproducir."
         case .shared: "Tu cuenta ya trae un link compartido para reproducir. Si tienes el tuyo, pégalo aquí."
-        case .standard: "Luneta ya trae los catálogos. Para reproducir, pega tu link personal. " + (model.email != nil ? "Queda en tu cuenta para todos tus aparatos." : "Se guarda en el llavero de este aparato.")
+        case .standard: "luNO-eta ya trae los catálogos. Para reproducir, pega tu link personal. " + (model.email != nil ? "Queda en tu cuenta para todos tus aparatos." : "Se guarda en el llavero de este aparato.")
         }
     }
 
@@ -108,7 +108,7 @@ struct SettingsView: View {
             .alert("No se pudo quitar", isPresented: Binding { linkError != nil } set: { if !$0 { linkError = nil } }) { Button("Entendido") {} } message: { Text(linkError ?? "") }
             .confirmationDialog("¿Quitar tu link?", isPresented: $ask, titleVisibility: .visible) {
                 Button("Quitar mi link", role: .destructive) { Task { do { try await model.disconnect(); dismiss() } catch { linkError = error.localizedDescription } } }
-            } message: { Text(model.email != nil ? "Se quita de tu cuenta y de todos tus aparatos. Se quedan los catálogos, Mi lista y lo que llevas visto." : "Se quedan los catálogos que trae Luneta, Mi lista y lo que llevas visto. Para reproducir tendrás que pegarlo otra vez.") }
+            } message: { Text(model.email != nil ? "Se quita de tu cuenta y de todos tus aparatos. Se quedan los catálogos, Mi lista y lo que llevas visto." : "Se quedan los catálogos que trae luNO-eta, Mi lista y lo que llevas visto. Para reproducir tendrás que pegarlo otra vez.") }
         }
         .sheetSize(600, 700)
     }

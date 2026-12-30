@@ -79,7 +79,7 @@ struct PhoneSignIn: View {
     var body: some View {
         VStack(spacing: 14) {
             Text("Entra con tu teléfono").font(.system(size: 32, weight: .bold)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
-            Text("En Luneta de tu iPhone toca el ícono del QR, arriba en Inicio, y apunta aquí. También sirve la cámara normal.").font(.system(size: 17)).foregroundStyle(Color.suave).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text("En luNO-eta de tu iPhone toca el ícono del QR, arriba en Inicio, y apunta aquí. También sirve la cámara normal.").font(.system(size: 17)).foregroundStyle(Color.suave).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             ZStack {
                 RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.white)
                 if let ticket { QRCode(text: ticket.url.absoluteString).padding(22).accessibilityLabel("Código QR para entrar").accessibilityIdentifier("qr") }
@@ -167,7 +167,7 @@ struct ScanView: View {
             case .done(let kind, let link):
                 message("checkmark.circle.fill", "Ya entraste en \(article(kind))", link ? "También le pasamos tu link para reproducir. Si no fuiste tú, cierra esa sesión en Ajustes, Mis aparatos." : "Si no fuiste tú, cierra esa sesión en Ajustes, Mis aparatos.", "Listo") { dismiss() }
             case .failed(let t): message("exclamationmark.triangle.fill", "No se pudo", t, "Escanear otra vez") { hint = nil; stage = .looking }
-            case .denied: message("camera.fill", "Luneta no puede usar la cámara", "Actívala en los ajustes del teléfono, en Luneta, Cámara.", "Abrir Ajustes") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+            case .denied: message("camera.fill", "luNO-eta no puede usar la cámara", "Actívala en los ajustes del teléfono, en luNO-eta, Cámara.", "Abrir Ajustes") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
             }
         }
         .overlay(alignment: .topLeading) { Button { dismiss() } label: { RoundGlassLabel(icon: "xmark") }.buttonStyle(.plain).padding(16).accessibilityLabel("Cerrar").accessibilityIdentifier("cerrar-camara") }
@@ -187,7 +187,7 @@ struct ScanView: View {
 
     private func found(_ s: String) {
         guard stage == .looking else { return }
-        guard let u = URL(string: s), let i = Invite(u) else { hint = "Ese código no es de Luneta."; return }
+        guard let u = URL(string: s), let i = Invite(u) else { hint = "Ese código no es de luNO-eta."; return }
         stage = .working
         Task { do { let r = try await model.approve(i); stage = .done(r.kind, r.withLink) } catch { stage = .failed(error.localizedDescription) } }
     }

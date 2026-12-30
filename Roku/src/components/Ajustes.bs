@@ -20,7 +20,7 @@ sub arma()
     l.push({ id: "addon", t: "Addon", v: man = invalid ? "Buscando…" : tx(man.error) <> "" ? "No hay conexión con tu addon" : man.videos ? man.nombre + ", listo para reproducir" : "Solo catálogos: falta tu link" })
     if v.propio then l.push({ id: "quitar", t: "Quitar mi link de este Roku" })
     if v.correo <> "" then l.push({ id: "salir", t: "Cerrar sesión" }) else l.push({ id: "entrar", t: "Entrar con mi teléfono" })
-    l.push({ cabeza: true, t: "Luneta " + VERSION() + " para Roku" })
+    l.push({ cabeza: true, t: "luNO-eta " + VERSION() + " para Roku" })
     m.l.translation = [112, y] : m.l.alto = 1040 - y : m.l.lineas = l
 end sub
 sub elegida(e as object)
@@ -34,7 +34,7 @@ sub elegida(e as object)
     else if id = "sync" then
         ordenar_({ f: "sincronizar" })
     else if id = "addon" then
-        hacer({ que: "pregunta", titulo: "Tu link", texto: "Pégalo una sola vez con tu misma cuenta en tu teléfono o en tu-luneta.example.com, en Ajustes. Llega solo a esta TV al abrir Luneta.", lineas: [{ t: "Entendido" }] })
+        hacer({ que: "pregunta", titulo: "Tu link", texto: "Pégalo una sola vez con tu misma cuenta en tu teléfono o en tu-luneta.example.com, en Ajustes. Llega solo a esta TV al abrir luNO-eta.", lineas: [{ t: "Entendido" }] })
     else if id = "quitar" then
         hacer({ que: "pregunta", titulo: "¿Quitar tu link?", texto: "Se quita de tu cuenta y de todos tus aparatos. Se quedan los catálogos.", indice: 1, lineas: [{ t: "Quitar", accion: { que: "orden", orden: { f: "quitarLink" } } }, { t: "Cancelar" }] })
     else if id = "salir" then

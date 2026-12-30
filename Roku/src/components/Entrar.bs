@@ -1,6 +1,6 @@
 sub init()
     m.top.focusable = true : m.cuenta = m.global.cuenta : imagen(m.top, "pkg:/imagenes/entrada.png", 0, 0, 1920, 1080) : imagen(m.top, "pkg:/imagenes/luna.png", 200, 200, 168, 168) : letrero(m.top, "Entra con tu teléfono", 200, 400, 72, "bold") : y = 520 : i = 1
-    for each t in ["Abre Luneta en tu iPhone.", "Toca el ícono del QR, arriba en Inicio.", "Apunta a este código. La TV entra sola."]
+    for each t in ["Abre luNO-eta en tu iPhone.", "Toca el ícono del QR, arriba en Inicio.", "Apunta a este código. La TV entra sola."]
         imagen(m.top, "pkg:/imagenes/avatar/circulo.png", 200, y, 56, 56, "0xFFFFFF1F") : n = letrero(m.top, i.toStr(), 200, y, 28, "bold", "0xFFFFFFFF", 56) : n.height = 56 : n.horizAlign = "center" : n.vertAlign = "center" : l = letrero(m.top, t, 284, y, 32) : l.height = 56 : l.vertAlign = "center" : y = y + 78 : i = i + 1
     end for
     m.aviso = letrero(m.top, "", 200, y + 4, 28, "regular", "0xFF6F6BFF", 860, 2) : m.pil = pildoras(m.top, 200, y + 90) : caja(m.top, "r48", 1180, 210, 580, 580, "0xFFFFFFFF") : m.codigo = m.top.createChild("Group") : m.codigo.translation = [1224, 254]

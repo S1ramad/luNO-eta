@@ -46,7 +46,7 @@ static class Vault {
 
 /// La ventana de las pantallas. Va aparte porque una página transparente no deja ver lo que haya en su misma ventana, y sí lo que hay en la de atrás.
 class Layer : Form {
-    public Layer() { Text = "Luneta"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; ControlBox = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; }
+    public Layer() { Text = "luNO-eta"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; ControlBox = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; }
     protected override bool ShowWithoutActivation => true;
     protected override void OnHandleCreated(EventArgs e) {
         base.OnHandleCreated(e); var none = Win.CreateRectRgn(0, 0, -1, -1); int edge = unchecked((int)0xFFFFFFFE);
@@ -66,7 +66,7 @@ class Window : Form {
     CoreWebView2Environment env; CoreWebView2Controller web; string script; bool full, wasMax, leaving, gone; Rectangle before; int crashes;
 
     public Window() {
-        Text = "Luneta"; BackColor = Ground; MinimumSize = new Size(900, 580); StartPosition = FormStartPosition.Manual; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); AutoScaleMode = AutoScaleMode.None; Controls.Add(screen); Restore();
+        Text = "luNO-eta"; BackColor = Ground; MinimumSize = new Size(900, 580); StartPosition = FormStartPosition.Manual; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); AutoScaleMode = AutoScaleMode.None; Controls.Add(screen); Restore();
         layer.Activated += (s, e) => Win.SendMessage(Handle, 0x86, new IntPtr(1), IntPtr.Zero); layer.Deactivate += (s, e) => { if (!IsDisposed) Win.SendMessage(Handle, 0x86, new IntPtr(ActiveForm == this ? 1 : 0), IntPtr.Zero); }; // el marco se ve activo aunque el teclado esté en la de encima
         layer.FormClosing += (s, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; BeginInvoke(new Action(Close)); } };
         video = new Video(screen, o => Tell(o)); var w = screen.Handle;
@@ -91,14 +91,14 @@ class Window : Form {
             v.ProcessFailed += (x, a) => { Program.Note("Se cayó " + a.ProcessFailedKind); if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) { web = null; env = null; if (++crashes < 4) BeginInvoke(new Action(async () => await Open())); } else if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited && ++crashes < 4) BeginInvoke(new Action(async () => await Go())); };
             c.AcceleratorKeyPressed += (x, a) => { if (a.KeyEventKind == CoreWebView2KeyEventKind.SystemKeyDown && a.VirtualKey == (uint)Keys.F4) { a.Handled = true; BeginInvoke(new Action(Close)); } };
             await Go(); if (ActiveForm != null) Keys_();
-        } catch (WebView2RuntimeNotFoundException) { Missing(); } catch (Exception e) { Program.Note(e); MessageBox.Show(this, "Luneta no pudo abrir sus pantallas. Reinicia la computadora e intenta de nuevo.\n\n" + e.Message, "Luneta", MessageBoxButtons.OK, MessageBoxIcon.Warning); Close(); }
+        } catch (WebView2RuntimeNotFoundException) { Missing(); } catch (Exception e) { Program.Note(e); MessageBox.Show(this, "luNO-eta no pudo abrir sus pantallas. Reinicia la computadora e intenta de nuevo.\n\n" + e.Message, "Luneta", MessageBoxButtons.OK, MessageBoxIcon.Warning); Close(); }
     }
     async Task Go() {
         video.Close(-1); Watching(false, null); var v = web.CoreWebView2; if (script != null) v.RemoveScriptToExecuteOnDocumentCreated(script);
         script = await v.AddScriptToExecuteOnDocumentCreatedAsync("window.INICIO=" + json.Serialize(new { llaves = Vault.All, sistema = SystemName() })); v.Navigate(Site + "index.html");
     }
     void Missing() {
-        var f = Path.Combine(Program.Here, "MicrosoftEdgeWebview2Setup.exe"); var r = MessageBox.Show(this, "A esta computadora le falta WebView2, una pieza gratis de Microsoft que Luneta usa para sus pantallas. ¿La instalo ahora?", "Luneta", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        var f = Path.Combine(Program.Here, "MicrosoftEdgeWebview2Setup.exe"); var r = MessageBox.Show(this, "A esta computadora le falta WebView2, una pieza gratis de Microsoft que luNO-eta usa para sus pantallas. ¿La instalo ahora?", "luNO-eta", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (r != DialogResult.Yes) { Close(); return; }
         try { if (File.Exists(f)) { using (var p = Process.Start(new ProcessStartInfo(f, "/silent /install") { UseShellExecute = true })) p.WaitForExit(); Application.Restart(); } else Process.Start(new ProcessStartInfo("https://go.microsoft.com/fwlink/p/?LinkId=2124703") { UseShellExecute = true }); } catch (Exception e) { Program.Note(e); }
         Close();
@@ -118,7 +118,7 @@ class Window : Form {
         }
     }
     /// Mientras ves algo la computadora no se duerme.
-    void Watching(bool on, string title) { screen.Visible = on; BackColor = on ? Color.Black : Ground; Invalidate(); Text = on && !string.IsNullOrEmpty(title) ? title : "Luneta"; Win.SetThreadExecutionState(on ? 0x80000003 : 0x80000000); if (!on) Full(false); }
+    void Watching(bool on, string title) { screen.Visible = on; BackColor = on ? Color.Black : Ground; Invalidate(); Text = on && !string.IsNullOrEmpty(title) ? title : "luNO-eta"; Win.SetThreadExecutionState(on ? 0x80000003 : 0x80000000); if (!on) Full(false); }
     void Full(bool on) {
         if (on != full) {
             full = on; SuspendLayout();

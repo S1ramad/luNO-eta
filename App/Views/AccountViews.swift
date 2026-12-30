@@ -21,7 +21,7 @@ struct Brand: View {
     var title: String
     var text: String
     var body: some View {
-        let main = title == "Luneta", side: CGFloat = main ? 128 : 72
+        let main = title == "luNO-eta", side: CGFloat = main ? 128 : 72
         brandImage.resizable().frame(width: side, height: side).clipShape(.rect(cornerRadius: side * 0.23, style: .continuous)).accessibilityHidden(true)
         Text(title).font(.system(size: 36, weight: .bold)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
         Text(text).font(.system(size: 17)).foregroundStyle(Color.suave).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -86,7 +86,7 @@ struct SignInView: View {
     private func go(_ s: Step) { step = s; error = nil; model.linkProblem = nil }
 
     @ViewBuilder private var start: some View {
-        Brand(title: "Luneta", text: "Con tu cuenta tienes Mi lista y Seguir viendo en todos tus aparatos.")
+        Brand(title: "luNO-eta", text: "Con tu cuenta tienes Mi lista y Seguir viendo en todos tus aparatos.")
         BigButton(text: "Crear cuenta", off: busy) { go(.create) }.accessibilityIdentifier("crear-cuenta").padding(.top, 26)
         second("Iniciar sesión") { go(.signIn) }.accessibilityIdentifier("iniciar-sesion")
         if Here.isBig { second("Entrar con tu teléfono") { go(.phone) }.accessibilityIdentifier("con-telefono") }
@@ -224,7 +224,7 @@ struct PrivacyView: View {
                     Label("Tu contraseña de Stremio: nunca la vemos, y el permiso se queda en este aparato", systemImage: "link")
                     Label("Tu contraseña como la escribes: solo se guarda una versión que no se puede leer", systemImage: "lock")
                 }
-                Section { Text("Los datos están en Supabase, en Estados Unidos. Solo tu cuenta puede leerlos desde la app. Quien administra Luneta ve en su Hub tu correo, tus aparatos y cuándo entraste, pero no qué ves. También tiene acceso técnico a la base de datos. No hay anuncios ni se venden tus datos.") }
+                Section { Text("Los datos están en Supabase, en Estados Unidos. Solo tu cuenta puede leerlos desde la app. Quien administra luNO-eta ve en su Hub tu correo, tus aparatos y cuándo entraste, pero no qué ves. También tiene acceso técnico a la base de datos. No hay anuncios ni se venden tus datos.") }
                 Section { Text("Puedes borrar tu historial cuando quieras en Ajustes. Para borrar tu cuenta completa, pídeselo a quien te invitó.") }
             }
             .navigationTitle("Tus datos").inlineTitle()

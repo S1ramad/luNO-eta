@@ -1,33 +1,32 @@
 # luNO-eta
 
-**luNO-eta** is an independent fork of [Luneta](https://github.com/kevenloya/luneta-app). **Keven Loya** created the original application and designed its multi-platform interface.
+**luNO-eta** is an independent fork of [Luneta](https://github.com/kevenloya/luneta-app), created by **Keven Loya**.
 
-## Our focus
+## Focus
 
-luNO-eta prioritizes functionality over aesthetics. Our goal is live, bidirectional Stremio playback and watch-state synchronization through `api.strem.io`, while preserving Luneta's existing account login and profiles. Resume positions, watched episodes and Continue Watching should stay consistent across devices. The original importer currently brings history into Luneta in one direction. Two-way synchronization is under development.
+The project prioritizes functionality and live, bidirectional Stremio playback and watch-state synchronization. Resume positions, watched episodes and Continue Watching should stay consistent across devices. The original importer transfers history in one direction. Two-way synchronization remains under development.
 
-## Platform roadmap
+## Platforms
 
-- **iPhone** — active development in `App/` and `Core/`.
-- **Web** — active development in `Web/` and shared JavaScript in `Samsung/src/`.
-- **Windows** — active development in `Windows/` and the shared JavaScript layer.
+- **iPhone** — `App/`, `Core/` and `UITests/`.
+- **Web** — `Web/` and shared `WebCore/` JavaScript.
+- **Windows** — `Windows/` and shared `WebCore/` JavaScript.
+- **Roku** — `Roku/` SceneGraph and BrighterScript for sideloading.
 - **Jailbroken PS5** — future architectural exploration.
 
-The Android/Google TV, macOS, Roku and Samsung Tizen packaging folders are inherited from upstream. They are outside the current engineering scope.
+`WebCore/` contains shared JavaScript, protocol and watched-state utilities, tests and preview helpers. The legacy `Samsung/`, `Tele/` and `Mac/` directories remain in the repository pending removal approval. They are outside the active scope.
 
 ## Accounts and playback
 
-Luneta's Supabase login remains responsible for luNO-eta accounts and profiles. Stremio sessions will stay in device-local protected storage. Stremio credentials will never be uploaded to Supabase.
+The existing Supabase login remains responsible for luNO-eta accounts and profiles. Stremio sessions will stay in device-local protected storage. Stremio credentials will never be uploaded to Supabase.
 
-The application uses user-configured Stremio-compatible addons for catalogs, metadata and streams. It does not supply movies, series, links or private keys. Users are responsible for having the rights to access the content they configure.
+Users configure Stremio-compatible addons for catalogs, metadata and streams. The application does not supply movies, series, links or private keys. Users are responsible for having the rights to access the content they configure.
 
 ## Building and testing
 
-The shared JavaScript code lives in `Samsung/src/`. Install its dependencies with `npm ci` from `Samsung/` and run `npm test` there. Build the Web and Windows interface bundles with `node armar.mjs` from their respective directories.
+From `WebCore/`, run `npm ci` and `npm test`. Run `node armar.mjs` from `Web/` and `Windows/` to build their interface bundles. The Windows host uses .NET Framework 4.8 and WebView2. The iPhone app uses SwiftUI, Swift Package Manager and XcodeGen and requires macOS for builds and tests. Roku uses SceneGraph and BrighterScript.
 
-The Windows host uses .NET Framework 4.8 and WebView2. The iPhone app uses SwiftUI, Swift Package Manager and XcodeGen. Apple builds and tests require macOS. `Pruebas/servidor.py` provides a local mock server for development.
-
-The upstream project contains placeholder service addresses and public Supabase configuration values. Configure your own services for account features. Keep private addon links, credentials and signing keys out of Git.
+`Pruebas/servidor.py` provides a local mock server for development. The shared test suite starts it automatically for protocol integration tests. Configure your own account services where required and keep private addon links, credentials and signing keys out of Git.
 
 ## Licensing and attribution
 

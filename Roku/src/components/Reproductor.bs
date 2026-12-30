@@ -1,4 +1,4 @@
-' El reproductor: el video de Roku con los controles de Luneta encima.
+' El reproductor: el video de Roku con los controles de luNO-eta encima.
 sub init()
     m.top.focusable = true : f = m.top.createChild("Rectangle") : f.setFields({ width: 1920, height: 1080, color: "0x000000FF" }) : m.telon = imagen(m.top, "", 0, 0, 1920, 1080, "0xFFFFFF55", "scaleToZoom") : m.telon.visible = false : m.v = m.top.createChild("Video") : m.v.setFields({ width: 1920, height: 1080, enableUI: false, notificationInterval: 0.25 })
     m.frase = [] : m.frases = m.top.createChild("Group") : m.fondoFrase = caja(m.frases, "r24", 0, 0, 60, 60, "0x00000080") : m.fondoFrase.visible = false

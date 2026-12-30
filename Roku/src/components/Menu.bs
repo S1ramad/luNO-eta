@@ -16,7 +16,7 @@ sub arma()
     if c.perfil <> invalid then
         g = m.d.createChild("Group") : avatar(g, c.perfil, 52) : y = pon(g, c.perfil.nombre, y, { que: "orden", orden: { f: "cambiarPerfil" } }, "perfil", c.aqui) : m.h = letrero(m.d, "", 290, 60, 22, "medium", "0xFFFFFF8C", 130)
     else
-        g = m.d.createChild("Group") : imagen(g, "pkg:/imagenes/luna52.png", 0, 0, 52, 52) : g.translation = [72, y + 10] : t = letrero(m.d, "Luneta", 144, y, 26, "semibold") : t.height = 72 : t.vertAlign = "center" : y = y + 72 : m.h = letrero(m.d, "", 290, 60, 22, "medium", "0xFFFFFF8C", 130)
+        g = m.d.createChild("Group") : imagen(g, "pkg:/imagenes/luna52.png", 0, 0, 52, 52) : g.translation = [72, y + 10] : t = letrero(m.d, "luNO-eta", 144, y, 26, "semibold") : t.height = 72 : t.vertAlign = "center" : y = y + 72 : m.h = letrero(m.d, "", 290, 60, 22, "medium", "0xFFFFFF8C", 130)
     end if
     m.h.height = 72 : m.h.vertAlign = "center" : m.h.horizAlign = "right" : hora() : y = y + 24
     for each t in SECCIONES()

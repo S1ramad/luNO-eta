@@ -1,7 +1,7 @@
 import SwiftUI
 import LunetaCore
 
-/// Vincular Stremio: se acepta en su página con un código y Luneta trae lo que ya viste.
+/// Vincular Stremio: se acepta en su página con un código y luNO-eta trae lo que ya viste.
 struct StremioView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -20,7 +20,7 @@ struct StremioView: View {
         .task(id: code?.code) { await wait() }
         .confirmationDialog("¿Desvincular Stremio?", isPresented: $ask, titleVisibility: .visible) {
             Button("Desvincular", role: .destructive) { model.unlinkStremio(); result = nil; code = nil; error = nil }
-        } message: { Text("Lo que ya pasó a Luneta se queda. Solo deja de traer lo nuevo.") }
+        } message: { Text("Lo que ya pasó a luNO-eta se queda. Solo deja de traer lo nuevo.") }
     }
 
     @ViewBuilder private var connect: some View {
@@ -38,7 +38,7 @@ struct StremioView: View {
                 }
             }
             .frame(maxWidth: .infinity).padding(.vertical, 12)
-        } footer: { Text("Entras en la página de Stremio, así que Luneta no ve tu contraseña. Solo se lee lo que has visto; no cambia nada en Stremio.") }
+        } footer: { Text("Entras en la página de Stremio, así que luNO-eta no ve tu contraseña. Solo se lee lo que has visto; no cambia nada en Stremio.") }
     }
 
     @ViewBuilder private func linked(_ l: AppModel.StremioLink) -> some View {
@@ -49,7 +49,7 @@ struct StremioView: View {
             Button { Task { await bring() } } label: { HStack { Text(model.stremioBusy ? "Trayendo lo que has visto…" : "Traer ahora"); Spacer(); if model.stremioBusy { ProgressView().controlSize(.small) } } }.disabled(model.stremioBusy).accessibilityIdentifier("traer-stremio")
         } footer: {
             if let r = result { Text(r.titles == 0 ? "No hay nada visto en esa cuenta de Stremio." : "Listo: \(r.titles) \(r.titles == 1 ? "título" : "títulos"), \(r.going) en Seguir viendo.") }
-            else { Text("Lo nuevo se trae solo cuando abres Luneta en este aparato.") }
+            else { Text("Lo nuevo se trae solo cuando abres luNO-eta en este aparato.") }
         }
         Section { Button("Desvincular", role: .destructive) { ask = true }.accessibilityIdentifier("desvincular-stremio") }
     }

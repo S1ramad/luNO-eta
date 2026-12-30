@@ -114,7 +114,7 @@ sub hacer(o as object)
         else
             d = tx(r.detalle) : t = tx(r.texto)
             if instr(1, d, "invalid_credentials") > 0 then t = "El correo o la contraseña no son correctos."
-            if instr(1, d, "email_not_confirmed") > 0 then t = "Falta confirmar ese correo. Entra una vez en Luneta de tu teléfono."
+            if instr(1, d, "email_not_confirmed") > 0 then t = "Falta confirmar ese correo. Entra una vez en luNO-eta de tu teléfono."
             m.top.hecho = { bien: false, texto: t }
         end if
     else if f = "qr" then
@@ -490,7 +490,7 @@ sub avisar(fuerza = false as boolean)
     if not fallo(r) then
         m.visto = m.reloj.totalMilliseconds()
     else if instr(1, r.detalle, "device_blocked") > 0 then
-        guardar("addon", "") : cerrada("Este Roku está bloqueado en Luneta. Pídele a quien te invitó que lo desbloquee.")
+        guardar("addon", "") : cerrada("Este Roku está bloqueado en luNO-eta. Pídele a quien te invitó que lo desbloquee.")
     else if instr(1, r.detalle, "session_closed") > 0 then
         cerrada("Tu sesión se cerró. Vuelve a entrar con tu teléfono.")
     end if

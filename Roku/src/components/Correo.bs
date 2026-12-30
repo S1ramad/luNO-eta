@@ -4,7 +4,7 @@ sub init()
     for i = 0 to 1
         m.r.push({ f: caja(m.top, "r48", 460, 460 + i * 116, 1000, 96, "0xFFFFFF1F"), t: letrero(m.top, "", 508, 460 + i * 116, 32, "medium", SUAVE(), 904) }) : m.r[i].t.height = 96 : m.r[i].t.vertAlign = "center"
     end for
-    m.pil = pildoras(m.top, 460, 712) : m.mal = letrero(m.top, "", 460, 822, 28, "regular", "0xFF8F88FF", 1000, 2) : m.mal.horizAlign = "center" : n = letrero(m.top, "¿Todavía no tienes cuenta o se te olvidó la contraseña? Eso se arregla en Luneta de tu teléfono.", 460, 910, 26, "regular", SUAVE(), 1000, 2) : n.horizAlign = "center" : m.global.cuenta.observeFieldScoped("hecho", "hecho")
+    m.pil = pildoras(m.top, 460, 712) : m.mal = letrero(m.top, "", 460, 822, 28, "regular", "0xFF8F88FF", 1000, 2) : m.mal.horizAlign = "center" : n = letrero(m.top, "¿Todavía no tienes cuenta o se te olvidó la contraseña? Eso se arregla en luNO-eta de tu teléfono.", 460, 910, 26, "regular", SUAVE(), 1000, 2) : n.horizAlign = "center" : m.global.cuenta.observeFieldScoped("hecho", "hecho")
 end sub
 sub empieza()
     pinta()
