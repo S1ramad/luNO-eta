@@ -6,12 +6,12 @@ def call(body):
     r = urllib.request.Request(FAKE + "/functions/v1/qr", json.dumps(body).encode(), {"apikey": "x", "Content-Type": "application/json"}, method="POST")
     try: return json.loads(urllib.request.urlopen(r).read())
     except Exception as e: return {"mal": str(e)}
-# El aparato que enseña el código es el de Samsung de verdad: así se prueba también que abra la caja con el link
+# El código se genera con el núcleo compartido: así se prueba también que abra la caja con el link
 TV = subprocess.run(["node", "--input-type=module", "-e", """
-import { build } from "./node_modules/esbuild/lib/main.js"; await build({ stdin: { contents: 'export { Ticket, invite, seal } from "./src/nucleo.js"; export { default as QR } from "qrcode-generator";', resolveDir: "." }, bundle: true, format: "esm", platform: "neutral", mainFields: ["module", "main"], outfile: "/tmp/qr-nucleo.mjs", logLevel: "error" });
-const { Ticket, invite, seal, QR } = await import("/tmp/qr-nucleo.mjs"), t = new Ticket(), i = invite(t.url), box = seal("https://ejemplo.mx/ñ/manifest.json", i), q = QR(0, "M"); q.addData(t.url); q.make(); const n = q.getModuleCount(), m = []; for (let y = 0; y < n; y++) m.push(Array.from({ length: n }, (_, x) => q.isDark(y, x) ? 1 : 0));
+import { build } from "./node_modules/esbuild/lib/main.js"; await build({ stdin: { contents: 'export { Ticket, invite, seal } from "./src/nucleo.js"; export { default as QR } from "qrcode-generator";', resolveDir: "." }, bundle: true, format: "esm", platform: "neutral", mainFields: ["module", "main"], outfile: "node_modules/.cache/qr-nucleo.mjs", logLevel: "error" });
+const { Ticket, invite, seal, QR } = await import("./node_modules/.cache/qr-nucleo.mjs"), t = new Ticket(), i = invite(t.url), box = seal("https://ejemplo.mx/ñ/manifest.json", i), q = QR(0, "M"); q.addData(t.url); q.make(); const n = q.getModuleCount(), m = []; for (let y = 0; y < n; y++) m.push(Array.from({ length: n }, (_, x) => q.isDark(y, x) ? 1 : 0));
 console.log(JSON.stringify({ code: t.code, secret: t.secret, abre: t.open(box), malos: [invite("https://x.mx"), invite("luneta://tv?c=1&k=2"), invite("luneta://entrar?code=abc"), invite(null)], m }));
-"""], cwd=HERE + "/../../Samsung", capture_output=True, text=True); tv = json.loads(TV.stdout or sys.exit(TV.stderr))
+"""], cwd=HERE + "/../../WebCore", capture_output=True, text=True); tv = json.loads(TV.stdout or sys.exit(TV.stderr))
 CAMERA = """m => { const c = document.createElement("canvas"); c.width = 1280; c.height = 720; const g = c.getContext("2d"); window.ENSEÑA = null; setInterval(() => { g.fillStyle = "#445"; g.fillRect(0, 0, 1280, 720); g.fillStyle = "#" + (Math.random() * 99 | 0 + 10); g.fillRect(0, 0, 9, 9); const m = window.ENSENA; if (m) { const s = window.TAMANO || 5, n = m.length, x0 = 640 - n * s / 2, y0 = 360 - n * s / 2; g.fillStyle = "#fff"; g.fillRect(x0 - 4 * s, y0 - 4 * s, (n + 8) * s, (n + 8) * s); g.fillStyle = "#0B0D14"; m.forEach((r, y) => r.forEach((v, x) => { if (v) g.fillRect(x0 + x * s, y0 + y * s, s, s); })); } }, 60);
   Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async o => { window.PIDIO = o; if (window.NIEGA) throw new DOMException("no", "NotAllowedError"); return c.captureStream(20); } }, configurable: true }); delete window.BarcodeDetector; }"""
 now = g_ = None

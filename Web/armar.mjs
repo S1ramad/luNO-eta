@@ -4,10 +4,10 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-const here = dirname(fileURLToPath(import.meta.url)), tv = resolve(here, "../Samsung"), { build } = createRequire(tv + "/package.json")("esbuild"), out = here + "/salida";
+const here = dirname(fileURLToPath(import.meta.url)), tv = resolve(here, "../WebCore"), { build } = createRequire(tv + "/package.json")("esbuild"), out = here + "/salida";
 rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true }); cpSync(here + "/app", out, { recursive: true });
-// Las pantallas son las de Windows y Samsung; lo propio de cada aparato lo contestan puente.js y motor.js de aquí
-const bridge = { name: "puente", setup(b) { b.onResolve({ filter: /^\.\/(tele|puente)\.js$/ }, () => ({ path: here + "/ui/puente.js" })); b.onResolve({ filter: /^\.\/motor\.js$/ }, () => ({ path: here + "/ui/motor.js" })); } };
+// Las pantallas son las de Windows y WebCore; lo propio de cada aparato lo contestan puente.js y motor.js de aquí
+const bridge = { name: "puente", setup(b) { b.onResolve({ filter: /^\.\/(platform|puente)\.js$/ }, () => ({ path: here + "/ui/puente.js" })); b.onResolve({ filter: /^\.\/motor\.js$/ }, () => ({ path: here + "/ui/motor.js" })); } };
 await build({ entryPoints: [here + "/ui/luneta.jsx"], bundle: true, minify: true, target: ["safari16.4", "chrome111"], format: "iife", outfile: out + "/luneta.js", jsx: "automatic", jsxImportSource: "preact", nodePaths: [tv + "/node_modules"], plugins: [bridge], legalComments: "none", define: { "process.env.NODE_ENV": '"production"' }, logLevel: "warning" });
 await build({ stdin: { contents: readFileSync(here + "/../Windows/ui/luneta.css", "utf8") + "\n" + readFileSync(here + "/ui/web.css", "utf8"), loader: "css", resolveDir: here }, bundle: true, minify: true, target: ["safari16.4"], external: ["*.ttf"], outfile: out + "/luneta.css", logLevel: "warning" });
 // El lector de QR, para los navegadores que no traen uno (Safari). Solo se baja al abrir la cámara

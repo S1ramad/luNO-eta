@@ -1,8 +1,8 @@
 import "./formatos.js";
-import { DOUBT, digText, versionsHook } from "../../Samsung/src/versiones.js";
+import { DOUBT, digText, versionsHook } from "../../WebCore/src/versiones.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Bar, CatalogRow, Facts, Field, Heart, Icon, Photo, Pill, Poster, PosterStrip, Problem, Progress, Round, RowTitle, SHADES, Spinner, Strip, TitleArt, Used, app, likeItem, menu, useActive, useKept, usePage, useWork } from "./kit.jsx";
-import { Addon, Episode, Genres, NEWEST, NOTHING, Standard, Title, Version, categories, genreRows, lun, sized, unique, zip } from "../../Samsung/src/nucleo.js";
+import { Addon, Episode, Genres, NEWEST, NOTHING, Standard, Title, Version, categories, genreRows, lun, sized, unique, zip } from "../../WebCore/src/nucleo.js";
 
 const BIG = screen.width * devicePixelRatio > 1500 ? "original" : "w1280";
 /** Pasa sola cada 10 segundos; se detiene mientras el mouse está encima de los botones. Con el dedo, el mouse o el trackpad se jala de lado y la que viene se va viendo. */

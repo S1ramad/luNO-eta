@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Facts, Icon, Photo, Pill, Round, Spinner, app } from "./kit.jsx";
 import { Portrait } from "./paginas.jsx";
-import { Vista } from "../../Samsung/src/vista.js";
-import { Episode, Progress, Skipper, Title, Version, clock, sized, skipping, uuid } from "../../Samsung/src/nucleo.js";
-import { Pick, Subs, head } from "../../Samsung/src/pistas.js";
+import { Vista } from "../../WebCore/src/vista.js";
+import { Episode, Progress, Skipper, Title, Version, clock, sized, skipping, uuid } from "../../WebCore/src/nucleo.js";
+import { Pick, Subs, head } from "../../WebCore/src/pistas.js";
 import { Peek, engine } from "./motor.js";
 import { Host, KIND, Store } from "./puente.js";
 
@@ -166,7 +166,7 @@ function Panel({ p }) {
     velocidad: ["Velocidad", () => SPEEDS.map(s => row("v" + s, s === 1 ? "Normal" : speedName(s), p.rate === s, () => p.pace(s)))],
     brillo: ["Brillo", () => [["bajo", "Bajo"], ["normal", "Normal"], ["alto", "Alto"]].map(([k, t]) => row("b" + k, t, Host.light.now === k, () => { Host.light.set(k); p.show(); }))],
     tv: ["Mandar a la TV", () => <>{p.engine.canAir && p.loading !== "air" ? row("air", "Escoger mi TV", false, () => p.engine.air(), p.engine.turned ? "Ya está lista para AirPlay" : "Apple TV y TVs con AirPlay") : row("air", "AirPlay", false, () => { if (p.loading !== "air") p.air(); }, p.loading === "air" ? "Preparando el video…" : p.airing || "Apple TV y TVs con AirPlay. Tarda unos segundos en prepararse.")}
-      <button type="button" class="opt" onClick={() => { p.save(); if (p.playing) p.toggle(); location.href = "luneta://ver"; }}><span>Abrir la app de Luneta<small>Tiene AirPlay y Chromecast. Pica Seguir viendo y continúa donde ibas.</small></span></button>
+      <button type="button" class="opt" onClick={() => { p.save(); if (p.playing) p.toggle(); location.href = "luneta://ver"; }}><span>Abrir la app de luNO-eta<small>Tiene AirPlay y Chromecast. Pica Seguir viendo y continúa donde ibas.</small></span></button>
       <div class="nota"><b>Duplicar pantalla</b>{Host.mac ? "En la barra de arriba de tu Mac abre el Centro de control, pica Duplicar pantalla y escoge tu TV." : "Abre el Centro de control de tu " + Host.gadget + ", pica Duplicar pantalla, escoge tu TV y regresa aquí."}</div></>],
     versiones: ["Versión", () => r.versions.map((v, i) => row("w" + i, v.name, v.url === r.version.url, () => { if (v.url !== r.version.url) p.change(v); }, Version.size(v)))],
     info: ["Información", () => <div class="info"><h3>{r.episode ? r.episode.name : r.title.name}</h3><Facts t={r.title} /><p>{(r.episode && r.episode.overview) || r.title.overview || "Sin descripción."}</p>{r.people && r.people.length > 0 && <div class="folks">{r.people.slice(0, 12).map((x, i) => <div key={i}><Portrait name={x.name} photo={x.photo} size={46} /><span><b>{x.name}</b>{x.role && <small>{x.role}</small>}</span></div>)}</div>}</div>],

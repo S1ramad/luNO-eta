@@ -2,7 +2,7 @@
 import json, os, sys
 from PIL import Image, ImageDraw, ImageFilter
 from playwright.sync_api import sync_playwright
-A=os.path.dirname(os.path.abspath(__file__)); D=os.path.join(A,'../app/imagenes'); S=os.path.join(A,'../../Samsung/src')
+A=os.path.dirname(os.path.abspath(__file__)); D=os.path.join(A,'../app/imagenes'); S=os.path.join(A,'../../WebCore/src')
 P=json.load(open(S+'/piezas.json')); I=json.load(open(S+'/iconos.json')); os.makedirs(D+'/avatar',exist_ok=True); os.makedirs(D+'/iconos',exist_ok=True)
 jobs=[]
 for n,d in I.items(): jobs.append((f'iconos/{n}.png',72,f'<svg viewBox="0 0 24 24"><path fill="#fff" d="{d}"/></svg>'))
@@ -61,8 +61,8 @@ for y in range(270):
     for x in range(480):
         t=min(1,math.hypot(x-75,y-50)/375); px[x,y]=tuple(round(p+(q-p)*t) for p,q in zip((42,31,92),INK))+(255,)
 glow.convert('RGB').save(D+'/entrada.png',optimize=True)
-luna=Image.open(S+'/../app/luna.png').convert('RGBA'); mk=Image.new('L',(1344,1344),0); ImageDraw.Draw(mk).rounded_rectangle((0,0,1343,1343),320,fill=255); luna.putalpha(mk.resize(luna.size,Image.LANCZOS)); luna.resize((168,168),Image.LANCZOS).save(D+'/luna.png',optimize=True); luna.resize((52,52),Image.LANCZOS).save(D+'/luna52.png',optimize=True); Image.open(S+'/../app/manzana.png').convert('RGBA').resize((44,44),Image.LANCZOS).save(D+'/manzana.png',optimize=True)
-ban=Image.open(A+'/../../Tele/app/src/main/res/drawable-xhdpi/banner.png').convert('RGB')
+luna=Image.open(A+'/../../Web/app/luna.png').convert('RGBA'); mk=Image.new('L',(1344,1344),0); ImageDraw.Draw(mk).rounded_rectangle((0,0,1343,1343),320,fill=255); luna.putalpha(mk.resize(luna.size,Image.LANCZOS)); luna.resize((168,168),Image.LANCZOS).save(D+'/luna.png',optimize=True); luna.resize((52,52),Image.LANCZOS).save(D+'/luna52.png',optimize=True); Image.open(A+'/../../Web/app/manzana.png').convert('RGBA').resize((44,44),Image.LANCZOS).save(D+'/manzana.png',optimize=True)
+ban=Image.open(A+'/banner.png').convert('RGB')
 def fit(w,h):
     k=max(w/ban.width,h/ban.height); q=ban.resize((round(ban.width*k),round(ban.height*k)),Image.LANCZOS); x=(q.width-w)//2; y=(q.height-h)//2; return q.crop((x,y,x+w,y+h))
 fit(540,405).save(D+'/icono_fhd.png',optimize=True); fit(290,218).save(D+'/icono_hd.png',optimize=True)

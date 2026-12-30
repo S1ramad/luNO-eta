@@ -7,7 +7,8 @@ DerivedData
 node_modules
 salida
 __pycache__
-Web/salida/
+# Generated bundles and dependencies, including WebCore/node_modules
+WebCore/.cache/
 # Nunca al repositorio
 firma/
 *.jks

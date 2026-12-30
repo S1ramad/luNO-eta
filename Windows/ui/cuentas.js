@@ -1,6 +1,6 @@
-// Cuentas con teclado: crear, entrar, recuperar, perfiles, aparatos e historial. Lo mismo que Cloud.swift; el resto está en Samsung/src/nucleo.js.
-import { Addon, Cloud, HELP, Profile, Times, Trouble, Watch, each, lun, zip } from "../../Samsung/src/nucleo.js";
-import { AppModel } from "../../Samsung/src/modelo.js";
+// Cuentas con teclado: crear, entrar, recuperar, perfiles, aparatos e historial. Lo mismo que Cloud.swift; el resto está en WebCore/src/nucleo.js.
+import { Addon, Cloud, HELP, Profile, Times, Trouble, Watch, each, lun, zip } from "../../WebCore/src/nucleo.js";
+import { AppModel } from "../../WebCore/src/modelo.js";
 import { Secret, Store } from "./puente.js";
 const { query, list, parse, text } = HELP;
 export const SHORTEST = 8, LIMIT = Profile.LIMIT;

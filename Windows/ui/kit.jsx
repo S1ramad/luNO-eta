@@ -1,8 +1,8 @@
 import { createContext, options } from "preact";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { WinModel } from "./cuentas.js";
-import { NEWEST, Progress, Title, sized } from "../../Samsung/src/nucleo.js";
-import { drawing, tint } from "../../Samsung/src/avatar.js";
+import { NEWEST, Progress, Title, sized } from "../../WebCore/src/nucleo.js";
+import { drawing, tint } from "../../WebCore/src/avatar.js";
 import ICONS from "./iconos.json";
 
 // Las medidas en número son pixeles: esta versión de Preact ya no les pone la unidad

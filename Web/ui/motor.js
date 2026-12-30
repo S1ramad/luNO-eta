@@ -153,7 +153,7 @@ class Engine {
   words(id) { const tv = this.tv; if (!tv || !tv.media) return; const w = tv.texts.includes(id) ? id : null; if (w === tv.word) return; tv.word = w; Cast.words(tv.media, tv.texts.indexOf(w) + 1); }
   /** En la ventana flotante no se ven los letreros de la página: ahí los subtítulos los pone el propio video, en los navegadores que lo permiten. */
   say(line) {
-    const on = this.floating; if (!on && !words) return; if (!words) { words = video.addTextTrack("subtitles", "Luneta", "es"); } const mode = on ? "showing" : "hidden"; if (words.mode !== mode) words.mode = mode; if (this.said === line) return; this.said = line;
+    const on = this.floating; if (!on && !words) return; if (!words) { words = video.addTextTrack("subtitles", "luNO-eta", "es"); } const mode = on ? "showing" : "hidden"; if (words.mode !== mode) words.mode = mode; if (this.said === line) return; this.said = line;
     for (const c of Array.from(words.cues || [])) words.removeCue(c); if (line && on) words.addCue(new VTTCue(Math.max(0, video.currentTime - 0.2), video.currentTime + 20, line));
   }
   /** Los subtítulos que vienen en el archivo. */

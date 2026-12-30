@@ -2,7 +2,7 @@
 
 Dos ventanas que se mueven juntas. La de abajo tiene el marco y el video: VLC (libVLC) dentro de un panel. La de encima, sin marco (`Layer`), las pantallas: una página con fondo transparente que abre WebView2, el Edge que ya trae Windows. Van separadas porque una página transparente no deja ver otro control de su misma ventana: con las dos capas en una sola se oía el video y no se veía.
 
-- `ui/`: las pantallas y el reproductor (Preact). Lo que no se ve (cuentas, catálogos, progreso, pistas, vista previa) es el mismo código de `../Samsung/src`; donde ese código pide `tele.js`, aquí contesta `ui/puente.js`.
+- `ui/`: las pantallas y el reproductor (Preact). Lo que no se ve (cuentas, catálogos, progreso, pistas, vista previa) es el mismo código de `../WebCore/src`; donde ese código pide `tele.js`, aquí contesta `ui/puente.js`.
 - `programa/`: la ventana (C#, .NET Framework 4.8, que ya viene en Windows 10 y 11) y el instalador (NSIS, por usuario, sin permisos de administrador).
 - `armar.sh`: arma todo desde Linux o Mac. `node armar.mjs` arma solo las pantallas.
 - El link y la sesión se guardan cifrados con el usuario de Windows en `%LocalAppData%\Luneta\llaves.bin`. Si algo falla queda escrito en `registro.txt`, ahí mismo, sin links.

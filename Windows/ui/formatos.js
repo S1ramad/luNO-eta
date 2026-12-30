@@ -1,5 +1,5 @@
 // Qué formatos no se ven bien aquí, por lo que dice el nombre del archivo.
-import { Version } from "../../Samsung/src/nucleo.js";
+import { Version } from "../../WebCore/src/nucleo.js";
 import { Host } from "./puente.js";
 const Media = window.ManagedMediaSource || window.MediaSource, can = c => !!Media && Media.isTypeSupported(`video/mp4; codecs="${c}"`), heavy = Host.real || can("hvc1.2.4.L150.B0") || can("hev1.2.4.L150.B0"), dolby = !Host.real && can("dvh1.05.06"), av1 = Host.real || can("av01.0.12M.10");
 /** turns: en la web, Real-Debrid la puede convertir (solo con sus links, que son los de la casa). */

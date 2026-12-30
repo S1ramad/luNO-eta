@@ -1,7 +1,7 @@
 // La cámara de la página: lee el QR que enseña la TV o la Mac y ese aparato entra solo a tu cuenta. Lo mismo que ScanView en el iPhone.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, Pill, Round, Spinner, app } from "../../Windows/ui/kit.jsx";
-import { invite, seal } from "../../Samsung/src/nucleo.js";
+import { invite, seal } from "../../WebCore/src/nucleo.js";
 import { Secret } from "./puente.js";
 
 export const EYE = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
@@ -30,7 +30,7 @@ export function Scanner({ close }) {
         v.play().catch(() => {}); const read = await reader();
         while (on) {
           await pause(130); if (!on || document.hidden || v.readyState < 2) continue; let t = null; try { t = await read(v); } catch (e) { /* el cuadro no estaba listo */ } if (!on || !t) continue;
-          const i = invite(t); if (!i) { setHint("Ese código no es de Luneta."); continue; }
+          const i = invite(t); if (!i) { setHint("Ese código no es de luNO-eta."); continue; }
           set({ at: "working" }); const r = await approve(i); if (navigator.vibrate) navigator.vibrate(60); if (on) set({ at: "done", ...r }); break;
         }
       } catch (e) { if (on) set({ at: "failed", text: e.what === "qrExpired" ? "Ese código ya venció. Pide uno nuevo en la pantalla y escanéalo otra vez." : e.message }); }
@@ -42,6 +42,6 @@ export function Scanner({ close }) {
   return <div class="scanner" role="dialog" aria-label="Escanear QR">{seeing && <><video ref={film} playsInline muted autoPlay /><div class="aim">{stage.at === "working" && <Spinner size={44} />}</div><p class="tip" role="status">{hint || "Apunta al código de tu TV. Escanea solo códigos de aparatos tuyos."}</p></>}
     {stage.at === "done" && end("check_circle", "Ya entraste en " + name(stage.kind), (stage.link ? "También le pasamos tu link para reproducir. " : "") + "Si no fuiste tú, cierra esa sesión en Ajustes, Mis aparatos.", "Listo", close)}
     {stage.at === "failed" && end("info", "No se pudo", stage.text, "Escanear otra vez", () => again(round + 1))}
-    {stage.at === "denied" && end("qr_code_scanner", stage.none ? "No encontré una cámara" : "Luneta no puede usar la cámara", stage.none ? "Abre Luneta en un aparato con cámara para leer el código." : "Dale permiso de cámara a esta página en los ajustes de tu navegador y vuelve a intentar.", "Intentar otra vez", () => again(round + 1))}
+    {stage.at === "denied" && end("qr_code_scanner", stage.none ? "No encontré una cámara" : "luNO-eta no puede usar la cámara", stage.none ? "Abre luNO-eta en un aparato con cámara para leer el código." : "Dale permiso de cámara a esta página en los ajustes de tu navegador y vuelve a intentar.", "Intentar otra vez", () => again(round + 1))}
     <Round class="glass" icon="close" label="Cerrar" onClick={close} /></div>;
 }

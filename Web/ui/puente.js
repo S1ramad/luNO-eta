@@ -6,7 +6,7 @@ export const ALONE = navigator.standalone === true || matchMedia("(display-mode:
 export const APPLE = phone || pad;
 export const Host = {
   real: false, gadget: pad ? "iPad" : "iPhone", mac: !pad && !phone, touch: TOUCH, alone: ALONE,
-  tell(what, o = {}) { if (what === "viendo" && navigator.mediaSession) navigator.mediaSession.metadata = o.on ? new MediaMetadata({ title: o.titulo, artist: "Luneta" }) : null; },
+  tell(what, o = {}) { if (what === "viendo" && navigator.mediaSession) navigator.mediaSession.metadata = o.on ? new MediaMetadata({ title: o.titulo, artist: "luNO-eta" }) : null; },
   on: (what, f) => { (ears[what] = ears[what] || new Set()).add(f); return () => ears[what].delete(f); },
 };
 const quiet = f => { try { return f(); } catch (e) { return undefined; } };
