@@ -1,34 +1,38 @@
-# Luneta
+# luNO-eta
 
-App para ver tu propio contenido y explorar catálogos de cine y series, con el mismo diseño en todos lados: iPhone, iPad, Mac, Google TV, Android, Samsung, Roku, Windows y navegador.
+**luNO-eta** is an independent fork of [Luneta](https://github.com/kevenloya/luneta-app). **Keven Loya** created the original application and designed its multi-platform interface.
 
-Luneta no trae películas ni series, ni links a ellas, ni claves. Es un reproductor: enseña lo que le da el addon que cada quien configure, y cada quien es responsable de tener derecho a ver lo que ponga ahí.
+## Our focus
 
-## Antes de compilar
+luNO-eta prioritizes functionality over aesthetics. Our goal is live, bidirectional Stremio playback and watch-state synchronization through `api.strem.io`, while preserving Luneta's existing account login and profiles. Resume positions, watched episodes and Continue Watching should stay consistent across devices. The original importer currently brings history into Luneta in one direction. Two-way synchronization is under development.
 
-El código viene con direcciones de ejemplo. Cámbialas por las tuyas:
+## Platform roadmap
 
-| Qué | Ejemplo que trae | Dónde |
-| --- | --- | --- |
-| Addon de catálogos (protocolo de Stremio) | `tu-addon.example.com` | `Addon.swift`, `Addon.kt`, `nucleo.js`, `nucleo.bs`, `carro.js` |
-| Proyecto de Supabase para las cuentas | `tu-proyecto.supabase.co` | `Cloud.swift`, `Cloud.kt`, `nucleo.js`, `Cuenta.bs`, `Web/vercel.json` |
-| Clave pública de ese proyecto | `sb_publishable_TU_CLAVE` | los mismos |
-| Página web de Luneta | `tu-luneta.example.com` | textos de Ajustes |
+- **iPhone** — active development in `App/` and `Core/`.
+- **Web** — active development in `Web/` and shared JavaScript in `Samsung/src/`.
+- **Windows** — active development in `Windows/` and the shared JavaScript layer.
+- **Jailbroken PS5** — future architectural exploration.
 
-Las tablas y permisos de las cuentas no están incluidos. Sin ellos se puede usar Luneta sin cuenta.
+The Android/Google TV, macOS, Roku and Samsung Tizen packaging folders are inherited from upstream. They are outside the current engineering scope.
 
-## Carpetas
+## Accounts and playback
 
-- `App/`, `Core/`, `Mac/`: iPhone, iPad y Mac (SwiftUI). El proyecto se genera con `xcodegen generate`.
-- `Tele/`: Google TV (`app`) y Android (`movil`), en Kotlin.
-- `Samsung/`, `Windows/`, `Web/`: comparten pantallas y lógica (Preact).
-- `Roku/`: BrighterScript.
-- `Pruebas/`, `UITests/`: servidor de mentira y recorridos automáticos. Varias pruebas esperan un addon de catálogos de verdad.
+Luneta's Supabase login remains responsible for luNO-eta accounts and profiles. Stremio sessions will stay in device-local protected storage. Stremio credentials will never be uploaded to Supabase.
 
-Para firmar los APK, pon la ruta de tu llave en `LUNETA_LLAVE` y su contraseña en un archivo con el mismo nombre más `.clave`. Nunca los subas al repositorio.
+The application uses user-configured Stremio-compatible addons for catalogs, metadata and streams. It does not supply movies, series, links or private keys. Users are responsible for having the rights to access the content they configure.
 
-## Licencia y marcas
+## Building and testing
 
-El código es público para leerse, pero no tiene licencia de uso: todos los derechos reservados. Las piezas de otros conservan la suya; están en [LICENCIAS.md](LICENCIAS.md).
+The shared JavaScript code lives in `Samsung/src/`. Install its dependencies with `npm ci` from `Samsung/` and run `npm test` there. Build the Web and Windows interface bundles with `node armar.mjs` from their respective directories.
 
-Luneta no está afiliada con Apple, Google, Samsung, Roku, Microsoft, Netflix, Disney, Warner, Amazon, Paramount, TelevisaUnivision, Crunchyroll, Stremio, Real-Debrid, TMDB, IntroDB ni OpenSubtitles. Sus nombres son de sus dueños.
+The Windows host uses .NET Framework 4.8 and WebView2. The iPhone app uses SwiftUI, Swift Package Manager and XcodeGen. Apple builds and tests require macOS. `Pruebas/servidor.py` provides a local mock server for development.
+
+The upstream project contains placeholder service addresses and public Supabase configuration values. Configure your own services for account features. Keep private addon links, credentials and signing keys out of Git.
+
+## Licensing and attribution
+
+Luneta's original README reserves all rights to its original code. The source is publicly available for reading, and no license granting use or redistribution of that code was identified. Obtain the necessary permission from Keven Loya before using or distributing the fork.
+
+Third-party components retain their respective licenses. See [LICENCIAS.md](LICENCIAS.md) and [licencias/](licencias/) for the original notices, including Inter and FFmpeg.
+
+luNO-eta is independent and is not affiliated with Keven Loya, Stremio or the other brands referenced by the project. All trademarks belong to their respective owners.
