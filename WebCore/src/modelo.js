@@ -1,3 +1,4 @@
+import { readTrackPrefs, saveTrackPref } from "./track-preferences.js";
 import { Addon, Cloud, Library, NOTHING, Profile, Progress, Standard, Ticket, Times, Title, Trouble, cloudConfigured, lun, uuid, zip } from "./nucleo.js";
 import { KIND, Secret, Store, system, Credentials } from "./platform.js";
 import { StremioSync } from "./stremio-sync.js";
@@ -282,6 +283,8 @@ export class AppModel {
     if (this.direct) return (this.stremioState?.history || []).filter(w => !before || w.started < before).slice(0, 100);
     return this.cloud.history(this.profile.id, before);
   }
+  get trackPrefs() { return readTrackPrefs(Store, this.profile?.id); }
+  setTrackPref(field, value) { if (saveTrackPref(Store, this.profile?.id, field, value)) this.put({}); }
   prefer(s) { Store.set("audio", s); this.put({ speech: s }); }
   get captions() { return !Store.get("subtitulosApagados"); } set captions(v) { Store.set("subtitulosApagados", v ? null : "1"); }
   get captionSize() { return Number(Store.get("tamanoSubtitulos")) || 26; } set captionSize(v) { Store.set("tamanoSubtitulos", String(v)); this.put({}); }

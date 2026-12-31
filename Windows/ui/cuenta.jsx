@@ -1,10 +1,11 @@
+import { locale, t } from "../../WebCore/src/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Field, Icon, Modal, Password, Pill, Problem, Round, Spinner, app, useTask, useWork } from "./kit.jsx";
+import { Avatar, Field, Icon, Modal, Password, Pill, Problem, Round, Spinner, app, changeAppLanguage, getLanguage, useTask, useWork } from "./kit.jsx";
 import { LIMIT, SHORTEST } from "./cuentas.js";
 import { HERE } from "./puente.js";
 import { uuid } from "../../WebCore/src/nucleo.js";
 import { EYES, FACE, HAIR, MOUTHS, ROOMS, TONES, WEAR, chance, drawing, tint, toggleWear } from "../../WebCore/src/avatar.js";
-import { SPEECH } from "../../WebCore/src/pistas.js";
+import { AUDIO_PREFS, SUBTITLE_PREFS } from "../../WebCore/src/track-preferences.js";
 import { VERSION } from "../../WebCore/src/modelo.js";
 import PARTS from "../../WebCore/src/piezas.json";
 import { StremioSettings } from "./stremio.jsx";
@@ -70,7 +71,7 @@ export function ProfileForm({ p, isNew, close }) {
 export function LinkForm({ button, done }) {
   const [link, set] = useState(""), job = useTask(); return <form class="link" onSubmit={e => { e.preventDefault(); if (link.trim()) job.run(async () => { await app.connect(link); set(""); if (done) done(); }); }}><Password label="Link de tu addon" value={link} set={set} autocomplete="off" /><Pill type="submit" text={button} strong busy={job.busy} disabled={!link.trim()} />{job.error && <p class="bad">{job.error}</p>}</form>;
 }
-const ago = t => { if (!t) return "Todavía no"; const s = (Date.now() - t) / 1000, f = new Intl.RelativeTimeFormat("es-MX", { numeric: "auto" }); return s < 60 ? "Hace un momento" : s < 3600 ? f.format(-Math.round(s / 60), "minute") : s < 86400 ? f.format(-Math.round(s / 3600), "hour") : f.format(-Math.round(s / 86400), "day"); };
+const ago = t => { if (!t) return "Todavía no"; const s = (Date.now() - t) / 1000, f = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }); return s < 60 ? "Hace un momento" : s < 3600 ? f.format(-Math.round(s / 60), "minute") : s < 86400 ? f.format(-Math.round(s / 3600), "hour") : f.format(-Math.round(s / 86400), "day"); };
 export function Settings({ nav, close, scan }) {
   const [page, setPage] = useState("main"), [editing, setEditing] = useState(null), job = useTask(), p = app.profile, m = app.manifest;
   const line = (name, value, go, o = {}) => go ? <button type="button" class="line" onClick={go} disabled={o.busy}><b class={o.danger ? "bad" : ""}>{name}</b><span>{o.busy ? <Spinner size={16} /> : value}</span><Icon name="chevron_right" /></button> : <div class="line"><b>{name}</b><span>{value}</span></div>;
@@ -80,7 +81,12 @@ export function Settings({ nav, close, scan }) {
     <div class="group">{app.direct ? <>{line("Cuenta Stremio", app.stremioState?.email || p?.name)}{line("Última sincronización", ago(app.stremioState?.lastSync))}{line("Sincronizar ahora", "", () => app.stremio.sync(), { busy: app.stremioState?.busy })}{line("Cerrar sesión", "", out, { busy: job.busy })}</> : app.email !== null ? <>{p && <button type="button" class="line me2" onClick={() => setEditing(p)}><Avatar p={p} size={46} /><div><b>{p.name}</b><small>Editar perfil</small></div><Icon name="chevron_right" /></button>}{p && line("Cambiar de perfil", "", () => { close(); app.switchProfile(); })}{p && line("Lo que me gusta", app.tastes.length || "", () => { close(); nav.push({ to: "gustos" }); })}{line("Cerrar sesión", "", out, { busy: job.busy })}</> : line("Entrar o crear cuenta", "", () => { close(); app.leaveGuest(); })}</div>
     {app.direct ? (app.stremioState?.error && <p class="note bad">{app.stremioState.error}</p>) : app.email === null ? <p class="note">Con una cuenta, Mi lista y Seguir viendo te siguen a todos tus aparatos.</p> : app.syncProblem ? <p class="note bad">{app.syncProblem}</p> : null}
     {p && !app.direct && <StremioSettings />}
-    <h4>Reproductor</h4><div class="group"><div class="line"><b>Audio que se pone solo</b><div class="seg small">{SPEECH.map(([k, n]) => <button type="button" key={k} class={app.speech === k ? "on" : ""} aria-pressed={app.speech === k} onClick={() => app.prefer(k)}>{n}</button>)}</div></div></div><p class="note">Si no viene en ese idioma, se usa el original con subtítulos en español.</p>
+    <h4>Idioma de la app</h4><div class="group"><div class="line"><b>Idioma de la app</b><div class="seg small">{[["es", "Español"], ["en", "English"]].map(([k,n]) => <button type="button" key={k} translate="no" class={getLanguage() === k ? "on" : ""} aria-pressed={getLanguage() === k} onClick={() => { changeAppLanguage(k); setPage("main"); }}>{n}</button>)}</div></div></div>
+    <h4>Reproductor</h4><div class="group">{[["audioPref", "Audio predeterminado", AUDIO_PREFS], ["subtitlePref", "Subtítulos predeterminados", SUBTITLE_PREFS]].map(([field, label, options]) => <div class="line pref-line" key={field}><b>{label}</b><div class="seg small">{options.map(k => <button type="button" key={k} class={app.trackPrefs[field] === k ? "on" : ""} aria-pressed={app.trackPrefs[field] === k} onClick={() => app.setTrackPref(field, k)}>{{ original: "Original", en: "Inglés", "es-419": "Español (Latinoamérica)", "es-ES": "Español (España)", off: "Apagados", auto: "Inteligentes" }[k]}</button>)}</div></div>)}</div>
+    <p class="note">{t("Audio: {audio}. Subtítulos: {subtitles}.", {
+      audio: t(({original:"Original", en:"Inglés", "es-419":"Español (Latinoamérica)", "es-ES":"Español (España)"})[app.trackPrefs.audioPref]),
+      subtitles: t(({off:"Apagados", auto:"Solo si el audio no está en mi idioma", en:"Inglés", "es-419":"Español (Latinoamérica)", "es-ES":"Español (España)"})[app.trackPrefs.subtitlePref])
+    })}</p>
     <h4>Addon</h4><div class="group">{line("Nombre", m ? m.name : app.manifestError ? "Sin conexión" : "Cargando…")}{line("Reproduce", m ? m.hasStreams ? "Sí" : "No, solo catálogos" : "")}{app.direct && line("Addons de Stremio", app.imported.length)}</div><LinkForm button="Usar este link" done={close} />
     <p class="note">{app.direct ? "Los addons de Stremio se importan automáticamente. Puedes añadir un catálogo opcional. El link se guarda en este dispositivo." : app.source === "own" ? (app.email !== null ? "Tu link se guarda en tu cuenta y llega solo a tus otros aparatos." : "Tu link se guarda en " + HERE + ".") + " No se lo compartas a nadie: trae tu acceso para reproducir." : app.source === "shared" ? "Tu cuenta ya trae un link compartido para reproducir. Si tienes el tuyo, pégalo aquí." : "luNO-eta ya trae los catálogos. Para reproducir, pega tu link personal."}</p>
     {app.stremioState?.addonsError && <p class="note bad">{app.stremioState.addonsError}</p>}

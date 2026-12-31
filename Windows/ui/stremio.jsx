@@ -1,3 +1,4 @@
+import { locale } from "../../WebCore/src/i18n.js";
 import { useState } from "preact/hooks";
 import { app, Field, Password, Pill, useTask } from "./kit.jsx";
 
@@ -15,7 +16,7 @@ export function StremioSettings() {
     {s ? <>
       <div class="group">
         <div class="line"><b>Cuenta vinculada</b><span>{s.email || "Stremio"}</span></div>
-        <div class="line"><b>Última sincronización</b><span>{s.lastSync ? new Date(s.lastSync).toLocaleString() : "Todavía no"}</span></div>
+        <div class="line"><b>Última sincronización</b><span>{s.lastSync ? new Date(s.lastSync).toLocaleString(locale()) : "Todavía no"}</span></div>
         <div class="line"><b>Pendientes</b><span>{s.pending}</span></div>
       </div>
       <div class="answers"><Pill text="Sincronizar ahora" strong busy={s.busy} onClick={() => job.run(() => app.stremio.sync())} />

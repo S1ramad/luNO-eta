@@ -67,6 +67,28 @@ try {
     return { decoders, flac: MediaSource.isTypeSupported('audio/mp4; codecs="flac"') };
   })()`);
   assert.ok(audio.decoders.every(Boolean)); assert.ok(audio.flac);
+  const workerDecoders = await evaluate(`new Promise((resolve,reject) => {
+    const w=new Worker("/__test/decoder-worker.js",{type:"module"});
+    w.onmessage=({data})=>{w.terminate();resolve(data.decoders);}; w.onerror=()=>{w.terminate();reject(Error("Decoder worker failed"));};
+  })`);
+  assert.deepEqual(workerDecoders, [true,true,true,true,true]);
+  const worker = await evaluate(`(async () => {
+    const url = new URL("/__mock/prueba.mkv", location.href).href;
+    const r = await fetch(url, { headers: { Range: "bytes=0-393215" } });
+    const head = new Uint8Array(await r.arrayBuffer());
+    const w = new Worker("remux-worker.js", { type: "module" });
+    let seq = 0; const pending = new Map();
+    w.onmessage = ({data}) => { const p = pending.get(data.id); pending.delete(data.id); data.error ? p.reject(Error(data.error)) : p.resolve(data.result); };
+    w.onerror = () => { for (const p of pending.values()) p.reject(Error("Worker failed")); };
+    const call = (op, data) => new Promise((resolve,reject) => { const id=++seq; pending.set(id,{resolve,reject}); w.postMessage({id,op,...data}); });
+    try {
+      const film = await call("open", {url, head, supported: ['flac','ac-3','ec-3','opus', ...Array.from({length:64},(_,i)=>"mp4a.40."+(i+1))].map(c=>'audio/mp4; codecs="'+c+'"').filter(m=>MediaSource.isTypeSupported(m))});
+      const lane = film.sounds.length ? await call("lane", {number:film.sounds[0].number,index:0}) : null;
+      const piece = await call("piece", {index:0,number:lane?.track.number});
+      return { video:piece.video.byteLength, audio:piece.audio?.byteLength || 0, wasm:!!lane?.wasm };
+    } finally { w.terminate(); }
+  })()`);
+  assert.ok(worker.video > 0, "worker remux returns a video fragment");
   await fill("input[type=email]", "test@stremio.local"); await fill("input[type=password]", "test-password");
   await click("Entrar con Stremio");
   await poll(() => evaluate("!!document.querySelector('[aria-label=\"Tu perfil y ajustes\"]')"));
@@ -76,12 +98,21 @@ try {
   catch { throw new Error("Login failed: " + (await evaluate("document.body.innerText")).slice(-1800)); }
   assert.equal(await evaluate("document.body.innerText.includes('test@stremio.local')"), true);
   await click("Sincronizar ahora");
+  await click("English");
+  await poll(() => evaluate("document.body.innerText.includes(\'Default Subtitles\')"));
+  const pref = async (label) => { const expr = "Array.from(document.querySelectorAll(\'.pref-line\')).find(e=>e.textContent.includes(\'Default Subtitles\'))"; await evaluate("Array.from((" + expr + ").querySelectorAll(\'button\')).find(b=>b.textContent.trim()===" + JSON.stringify(label) + ").click()"); };
+  await pref("Off"); await pref("English");
+  assert.ok(await evaluate("Array.from(document.querySelectorAll(\'.pref-line button[aria-pressed=true]\')).some(b=>b.textContent.trim()===\'English\')"));
+  await click("Español");
+  await poll(() => evaluate("document.body.innerText.includes(\'Subtítulos predeterminados\')"));
   await evaluate("document.querySelector('[role=dialog] button[aria-label=\"Cerrar\"]').click()");
   const poster = "document.querySelector('button.poster[aria-label*=\"Película de prueba\"]')";
   await poll(() => evaluate("!!(" + poster + ") || Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Más información')"));
   await evaluate("if (" + poster + ") (" + poster + ").click(); else Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Más información').click()");
   await click("Marcar como visto"); await click("Marcar como no visto");
-  await click("1080p Latino");
+  await poll(() => evaluate("!!document.querySelector(\'.stream-row\')"));
+  assert.ok(await evaluate("Array.from(document.querySelectorAll(\'.stream-row\')).some(r=>r.textContent.includes(\'4.1 GB\') && r.textContent.includes(\'ES-LAT\') && r.textContent.includes(\'EN\'))"));
+  await evaluate("Array.from(document.querySelectorAll(\'.stream-row\')).find(r=>r.textContent.includes(\'1080p\') && r.textContent.includes(\'4.1 GB\')).click()");
   try { await poll(() => evaluate("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Ver en 1080p'))")); }
   catch { throw new Error("Playback setup: " + (await evaluate("document.body.innerText")).slice(-1800)); }
   await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Ver en 1080p')).click()");

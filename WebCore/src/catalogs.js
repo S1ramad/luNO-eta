@@ -1,3 +1,4 @@
+import { getLanguage } from "./i18n.js";
 // Provider URLs can contain debrid credentials. Keep them in memory only.
 const PLATFORMS = [
   ["Netflix", "netflix"], ["Disney+", "disney"], ["HBO Max", "hbo"],
@@ -8,6 +9,13 @@ const genres = { accion: "Action", comedia: "Comedy", drama: "Drama", terror: "H
   scifi: "Sci-Fi", romance: "Romance", suspenso: "Thriller", animacion: "Animation",
   fantasia: "Fantasy", crimen: "Crime", aventura: "Adventure", familia: "Family",
   documentales: "Documentary", historia: "History", guerra: "War", western: "Western" };
+// Send language only to addons that advertise this catalog extra.
+export function catalogLanguage(extra = [], language = getLanguage()) {
+  const field = extra.find(e => e.name === "language" || e.name === "lang");
+  if (!field) return "";
+  const options = field.options || [], value = options.length ? options.find(x => x.toLowerCase().split(/[-_]/)[0] === language) : language;
+  return value ? "/" + field.name + "=" + encodeURIComponent(value) : "";
+}
 export const CINEMETA = "https://v3-cinemeta.strem.io/manifest.json";
 export function manifestURL(value) {
   try {
@@ -82,7 +90,10 @@ export function catalogProvider(Addon, Title, Version, zip, lun) {
       const p = await this.providersReady();
       if (c.provider !== undefined) {
         const a = p[c.provider]?.a; if (!a) return [];
-        return a.titles({ type: c.type, id: c.original }, skip);
+        const extra = catalogLanguage(c.extra);
+        if (!extra) return a.titles({ type: c.type, id: c.original }, skip);
+        const raw = await a.get("/catalog/" + encodeURIComponent(c.type) + "/" + encodeURIComponent(c.original) + extra + (skip ? "&skip=" + skip : "") + ".json");
+        return (raw.metas || []).map(Title.of).filter(Boolean);
       }
       if (!c.id.startsWith("lun.")) return [];
       const [, k, what, genre, platform] = c.id.split("."), type = k === "m" ? "movie" : "series";
@@ -96,7 +107,8 @@ export function catalogProvider(Addon, Title, Version, zip, lun) {
           const filter = what === "nuevo" && preferred.id === "year" ? String(new Date().getFullYear()) : g;
           const extra = filter && (preferred.genres || options).includes(filter) ? "/genre=" + encodeURIComponent(filter) : "";
           const path = "/catalog/" + encodeURIComponent(type) + "/" + encodeURIComponent(preferred.id) +
-            (extra || (skip ? "/skip=" + skip : "")) + ".json";
+            (extra || (skip ? "/skip=" + skip : "")) +
+            ((extra || skip) ? catalogLanguage(preferred.extra).replace(/^\//, "&") : catalogLanguage(preferred.extra)) + ".json";
           const raw = await a.get(path);
           return (raw.metas || []).map(Title.of).filter(Boolean);
         } catch { return []; }

@@ -1,4 +1,4 @@
-import test from "node:test"; import assert from "node:assert/strict"; import { readFileSync, existsSync } from "node:fs";
+import test from "node:test"; import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { Addon, Library, Manifest, Ticket, Title, Times, categories, clock } from "../src/nucleo.js";
 import { Pick, Subs, matchTracks, mkvTracks } from "../src/pistas.js";
@@ -31,7 +31,22 @@ test("la versión que se abre sola", () => {
   assert.equal(best("latino", "4K Inglés", "1080p Latino"), "1080p Latino"); assert.equal(best("latino", "1080p Latino", "4K Inglés", "4K Latino"), "4K Latino"); assert.equal(best("latino", "1080p Inglés", "4K Varios", "4K Inglés"), "4K Inglés"); assert.equal(best("ingles", "4K Latino", "1080p Inglés"), "1080p Inglés"); assert.equal(best("latino"), null);
 });
 test("subtítulos", () => { const c = Subs.parse("1\r\n00:00:01,000 --> 00:00:03,000\r\n<i>Hola</i>\r\nmundo\r\n\r\n2\r\n00:00:02,500 --> 00:00:04,000\r\nwww.anuncio.com\r\n\r\n3\r\n00:01:00,000 --> 00:01:02,000\r\nAdiós\r\n"); assert.deepEqual(c.map(x => x.text), ["Hola\nmundo", "Adiós"]); assert.equal(Subs.line(2, c), "Hola\nmundo"); assert.equal(Subs.line(5, c), null); });
-test("nombres de pistas del MKV", { skip: !existsSync("/tmp/st/m.mkv") }, () => {
-  const d = new Uint8Array(readFileSync("/tmp/st/m.mkv").subarray(0, 262144)), t = mkvTracks(d); assert.deepEqual(t.filter(x => x.type === "AUDIO").map(x => [x.name, x.code]), [["English 5.1", "eng"], ["Latino DTS", "spa"], ["Castellano", "spa"], ["Español Latino", "spa"]].map(([a, b]) => [a, b === "eng" ? t[1].code : b]));
-  assert.equal(mkvTracks(d.subarray(0, 300)), null); assert.equal(mkvTracks(new Uint8Array(10)), null); const tele = [1, 3, 4].map(id => ({ id, type: "AUDIO", code: "spa" })); assert.deepEqual(matchTracks(tele, t, "AUDIO").map(x => x.name), ["English 5.1", "Castellano", "Español Latino"]);
+test("nombres de pistas del MKV", () => {
+  const size = n => n < 127 ? Buffer.from([0x80 | n]) : Buffer.from([0x40 | (n >> 8), n & 255]);
+  const element = (id, data) => Buffer.concat([Buffer.from(id, "hex"), size(data.length), data]);
+  const string = (id, value) => element(id, Buffer.from(value));
+  const track = (name, code, codec) => element("ae", Buffer.concat([
+    element("83", Buffer.from([2])), string("536e", name), string("22b59c", code), string("86", codec)
+  ]));
+  const tracks = element("1654ae6b", Buffer.concat([
+    track("English 5.1", "eng", "A_AAC"), track("Latino DTS", "spa", "A_DTS"),
+    track("Castellano", "spa", "A_AAC"), track("Español Latino", "spa", "A_AAC")
+  ]));
+  const d = Buffer.concat([element("1a45dfa3", Buffer.alloc(0)), Buffer.from("18538067ff", "hex"), tracks]);
+  const t = mkvTracks(d);
+  assert.deepEqual(t.filter(x => x.type === "AUDIO").map(x => [x.name, x.code]),
+    [["English 5.1","eng"],["Latino DTS","spa"],["Castellano","spa"],["Español Latino","spa"]]);
+  assert.equal(mkvTracks(d.subarray(0, 30)), null); assert.equal(mkvTracks(new Uint8Array(10)), null);
+  const tele = [1,3,4].map(id => ({ id, type:"AUDIO", code:"spa" }));
+  assert.deepEqual(matchTracks(tele, t, "AUDIO").map(x => x.name), ["English 5.1","Castellano","Español Latino"]);
 });

@@ -40,8 +40,12 @@ def preview_catalog(path, host):
     if path.startswith("/catalog/"): return {"metas": [series if "/series/" in path else movie]}
     if path.startswith("/meta/"): return {"meta": series if "/series/" in path else movie}
     if path.startswith("/stream/"):
-        return {"streams": [{"name": "1080p Latino", "url": f"http://{host}/__mock/prueba.mp4",
-                             "behaviorHints": {"filename": "prueba.mp4"}}]}
+        return {"streams": [{"name": "1080p Latino", "description": "1080p WEB-DL AAC 🇲🇽 🇺🇸 💾 4.1 GB",
+                             "url": f"http://{host}/__mock/prueba.mp4",
+                             "behaviorHints": {"filename": "prueba.mp4", "videoSize": 4100000000}},
+                            {"name": "[TB+] Torrentio", "description": "2160p DV HDR10+ REMUX HEVC Atmos 🇲🇽 🇺🇸",
+                             "url": f"http://{host}/__mock/prueba.mkv",
+                             "behaviorHints": {"filename": "prueba.mkv", "videoSize": 78420000000}}]}
     if path.startswith("/luneta/saltos/"): return {"skips": []}
     if path.startswith(("/popular", "/search/", "/luneta/buscar/")): return {"results": [movie], "people": []}
     return {}
@@ -321,7 +325,7 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/stream/"):
             q = dict(parse_qsl(urlsplit(self.path).query)); part = (re.search(r":(\d+):(\d+)\.json", self.path.replace("%3A", ":")) or [0, "1", "1"]); part = f"S{int(part[1]):02}E{int(part[2]):02}"
             v = lambda n, f, s, name, **k: {"name": n, "url": f"http://localhost:7001/{f}?{name[-9:-4]}", "behaviorHints": {"filename": f"Prueba.{part}.{name}", "videoSize": s}, **k}
-            l = [v("4K Latino", "prueba.mkv", 14200000000, "2160p.WEB-DL.Latino.mkv"), v("4K Inglés", "prueba.mkv", 18600000000, "2160p.WEB-DL.DV.mkv"), v("1080p Latino", "prueba.mp4", 4100000000, "1080p.WEB-DL.Dual-Lat.mp4", dudoso=True), v("1080p Inglés", "prueba.mp4", 5300000000, "1080p.BluRay.mp4")]
+            l = [v("4K Latino", "prueba.mkv", 14200000000, "2160p.WEB-DL.Latino.mkv"), v("4K Inglés", "prueba.mkv", 18600000000, "2160p.WEB-DL.DV.mkv"), v("1080p Latino", "prueba.mp4", 4100000000, "1080p.WEB-DL.Dual-Lat.mp4", dudoso=True, description="1080p WEB-DL AAC 🇲🇽 🇺🇸 💾 4.1 GB"), v("1080p Inglés", "prueba.mp4", 5300000000, "1080p.BluRay.mp4")]
             if "mas" in q: time.sleep(4); l = [l[0], v("4K Latino", "prueba.mkv", 9800000000, "2160p.HMAX.Latino.mkv"), l[2], v("720p Latino", "prueba.mp4", 1700000000, "720p.HDTV.Latino.mp4"), v("1080p Castellano", "prueba.mp4", 3900000000, "1080p.Castellano.mp4"), l[1], l[3]]
             return self.out(200, json.dumps({"streams": l}).encode())
         if p.startswith("/auth/v1/authorize"):  # la página de Google: aquí regresa de inmediato

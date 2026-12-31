@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addonURLs, catalogProvider, CINEMETA, manifestURL } from "../src/catalogs.js";
+import { addonURLs, catalogProvider, CINEMETA, manifestURL, catalogLanguage } from "../src/catalogs.js";
 import { Title, Version, zip, lun } from "../src/nucleo.js";
 
 test("addon imports preserve configured URLs, reject unsafe schemes and deduplicate", () => {
@@ -37,4 +37,11 @@ test("catalogs, platform matches, metadata and streams use their providers", asy
   assert.equal((await hub.details("movie", "tt1")).name, "Example");
   assert.equal((await hub.versions("movie", "tt1")).length, 1);
   assert.equal((await hub.titles(lun("movie", "top")))[0].id, "tt1");
+});
+
+test("catalog language is sent only when the provider advertises it", () => {
+  assert.equal(catalogLanguage([], "en"), "");
+  assert.equal(catalogLanguage([{ name:"language", options:["es","en"] }], "en"), "/language=en");
+  assert.equal(catalogLanguage([{ name:"lang", options:["fr"] }], "es"), "");
+  assert.equal(catalogLanguage([{ name:"lang" }], "es"), "/lang=es");
 });

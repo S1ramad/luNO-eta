@@ -5,6 +5,7 @@ import { HKDF } from "@stablelib/hkdf";
 import { SHA256 } from "@stablelib/sha256";
 import { preview } from "./preview.js";
 import { catalogProvider } from "./catalogs.js";
+import { streamMetadata } from "./streams.js";
 
 /** Un problema que se le puede contar a la persona. what: offline, signedOut, blocked, qrExpired, server, data. */
 export class Trouble extends Error { constructor(what, message, detail = "") { super(message); this.what = what; this.detail = detail; } }
@@ -67,7 +68,7 @@ export const Title = {
 };
 const lite = (id, kind, name, poster, year) => ({ id, kind, name, poster, year, background: null, logo: null, overview: null, rating: null, runtime: null, genres: [], cast: [], episodes: [], platforms: [], original: null });
 export const Version = {
-  of: o => { const u = text(o.url); if (!u || !/^https?:\/\//i.test(u)) return null; const h = o.behaviorHints || {}; const name = (text(o.name) || text(o.title) || "Ver").replace(/\n/g, " "), file = text(h.filename); return { name, url: u, filename: file, size: num(h.videoSize) || 0, doubt: !!o.dudoso, limit: Version.limit(`${name} ${file}`, u) }; },
+  of: o => { const u = text(o.url); if (!u || !/^https?:\/\//i.test(u)) return null; const h = o.behaviorHints || {}; const name = (text(o.name) || text(o.title) || "Ver").replace(/\n/g, " "), file = text(h.filename), meta = streamMetadata(o); return { name, url: u, filename: file, size: meta.size, meta, doubt: !!o.dudoso, limit: Version.limit(`${name} ${file}`, u) }; },
   /** Por qué este aparato no puede con un formato ({ text, turns }), si se sabe por el nombre del archivo. En las TVs no se marca nada. */
   limit: () => null,
   /** Las que aquí no se van a ver bien, al final. */

@@ -1,3 +1,5 @@
+import { StreamRow } from "./stream-row.jsx";
+import { chooseAudio, chooseSubtitle } from "../../WebCore/src/track-preferences.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Facts, Icon, Photo, Pill, Round, Spinner, app } from "./kit.jsx";
 import { Portrait } from "./paginas.jsx";
@@ -21,7 +23,7 @@ class Player {
     Object.assign(this, { position: this.from, duration: 0, playing: true, waiting: true, problem: null, drag: null, look: null, controls: true, panel: null, audio: [], audioID: null, captions: [], captionID: null, online: [], onlineID: null, onlineNote: "Buscando…", line: null, shift: 0, lag: 0, rate: 1, filled: false, flash: null });
     Object.assign(this, { rawAudio: [], rawText: [], cues: [], started: false, closed: false, watched: 0, tick0: performance.now(), lastSave: 0, watch: null, decided: false, searched: false, picked: false });
     const v = Store.get("volumen"); this.vol = v === null ? 1 : Math.min(1.5, Math.max(0, Number(v))); this.muted = false;
-    const n = r.episode && Title.after(r.title, r.episode); this.following = n && Episode.isOut(n) ? n : null; this.skips = new Skipper(r, this.following); this.offer = null; this.original = r.title.original || (r.title.genres.some(g => g === "Animación" || g === "Anime") ? "ja" : null);
+    const n = r.episode && Title.after(r.title, r.episode); this.following = n && Episode.isOut(n) ? n : null; this.skips = new Skipper(r, this.following); this.offer = null; this.original = Pick.language({ code: r.title.original, name: r.title.original }) || (r.title.genres.some(g => g === "Animación" || g === "Anime") ? "ja" : null);
     this.engine = engine({ buffer: () => { if (this.controls || this.hud) this.show(); }, listo: () => { this.live = true; this.engine.volume(this.muted ? 0 : this.vol); if (this.rate !== 1) this.engine.speed(this.rate); if (this.lag) this.engine.delay(this.lag); if (this.filled) this.engine.fill(true); if (!this.playing) this.engine.play(false); this.poke(); setTimeout(() => { if (!this.closed && this.vista) this.vista.warm(); }, 3000); }, espera: v => { if (this.waiting !== v) { this.waiting = v; this.show(); } }, fin: () => this.ended(), error: (t, d) => this.fail(t, d), pistas: l => this.found(l), flota: note => { if (note) { this.notice = note; clearTimeout(this.noticing); this.noticing = setTimeout(() => { this.notice = null; this.show(); }, 7000); } this.poke(); }, mudo: () => this.hush(), ficha: () => this.card(), puesta: v => { if (this.playing !== v && !this.closed) { this.playing = v; if (!v) this.save(); this.poke(); } } });
     this.timer = setInterval(() => this.tick(), 200); this.begin(); this.subs(); this.poke();
   }
@@ -52,8 +54,8 @@ class Player {
   }
   fail(t) { if (this.closed) return; if (this.started) this.save(); this.problem = t; this.controls = true; this.waiting = false; this.panel = null; this.show(); }
   found(l) {
-    if (this.closed) return; const all = l.map(t => ({ id: t.id, type: t.type, name: t.name || "", code: t.code || "" })), a = all.filter(t => t.type === "AUDIO"), s = all.filter(t => t.type === "TEXT"); this.rawAudio = a; this.rawText = s; this.audio = Pick.tidy(a, this.original); this.captions = Pick.tidy(s, null, true);
-    if (!this.picked && a.length) { this.picked = true; const want = Pick.audio(a, app.speech, this.original); this.audioID = want !== null ? want : a[0].id; this.engine.audio(this.audioID); this.decide(); } this.show();
+    if (this.closed) return; const all = l.map(t => ({ id: t.id, type: t.type, name: t.name || "", code: t.code || "", mute: !!t.mute })), a = all.filter(t => t.type === "AUDIO"), s = all.filter(t => t.type === "TEXT"); this.rawAudio = a; this.rawText = s; this.audio = Pick.tidy(a, this.original); this.captions = Pick.tidy(s, null, true);
+    if (!this.picked && a.length) { this.picked = true; const want = chooseAudio(a, app.trackPrefs.audioPref, this.original); this.audioID = want !== null ? want : a[0].id; this.engine.audio(this.audioID); this.decide(); } this.show();
   }
   async subs() {
     try { this.online = await Subs.find(this.r.title.kind, this.r.videoID, this.r.version.filename || this.r.version.name); this.onlineNote = this.online.length ? null : "No hay en español ni inglés"; } catch (e) { this.onlineNote = "No se pudieron cargar"; }
@@ -62,10 +64,23 @@ class Player {
   get tongue() { const t = this.rawAudio.find(x => x.id === this.audioID); return t ? Pick.language(t) : null; }
   get spanish() { const l = this.tongue; return l ? l === "es" : Version.latino(this.r.version); }
   /** Si el audio no está en español se ponen solos en español: primero los del archivo; si no, los de OpenSubtitles. */
-  decide() { this.decided = true; const own = !this.spanish && app.captions ? Pick.spanish(this.rawText.filter(t => this.captions.some(c => c.id === t.id))) : null; this.pickText(own); if (own === null && this.searched) this.autoOnline(); }
+  decide() {
+    this.decided = true;
+    if (this.manualSub) return;
+    const prefs = app.trackPrefs, audio = this.rawAudio.find(t => t.id === this.audioID);
+    const own = chooseSubtitle(this.rawText.filter(t => this.captions.some(c => c.id === t.id)), prefs.subtitlePref, prefs.audioPref, audio, this.original);
+    this.pickText(own);
+    if (own === null && this.searched) this.autoOnline();
+  }
   async autoOnline() {
-    if (this.onlineID || this.captionID !== null || !app.captions || this.spanish) return; const token = this.job = {};
-    const r = await Subs.firstComplete(this.online.filter(h => h.spanish), this.r.title.kind); if (r && this.job === token && !this.closed) { this.cues = r.cues; this.onlineID = r.hit.id; this.show(); }
+    if (this.manualSub || this.onlineID || this.captionID !== null) return;
+    const prefs = app.trackPrefs, audio = this.rawAudio.find(t => t.id === this.audioID);
+    const hits = this.online.map(h => ({ ...h, code: h.lang, name: h.label || "", id: h.id }));
+    const id = chooseSubtitle(hits, prefs.subtitlePref, prefs.audioPref, audio, this.original);
+    if (id === null) return;
+    const token = this.job = {};
+    const r = await Subs.firstComplete(this.online.filter(h => h.id === id), this.r.title.kind);
+    if (r && this.job === token && !this.closed && !this.manualSub) { this.cues = r.cues; this.onlineID = r.hit.id; this.show(); }
   }
   tick() {
     if (this.closed) return; const now = performance.now(), step = Math.min(2, (now - this.tick0) / 1000), was = this.position, old = this.line; this.tick0 = now; if (!this.live || this.problem) return;
@@ -85,12 +100,12 @@ class Player {
   close() { if (this.closed) return; if (!this.over) this.save(); this.closed = true; clearInterval(this.timer); clearTimeout(this.hide); clearTimeout(this.flashing); clearTimeout(this.noticing); if (this.vista) this.vista.close(); this.engine.close(); }
   retry() { this.problem = null; this.waiting = true; this.live = false; this.playing = true; this.picked = this.decided = false; this.engine.open(this.r.version.url, this.position > 5 ? this.position : 0, app.captionSize); this.show(); }
 
-  pickAudio(id) { this.audioID = id; this.engine.audio(id); this.show(); }
+  pickAudio(id) { this.manualAudio = true; this.audioID = id; this.engine.audio(id); this.show(); }
   pickText(id) { this.captionID = id; this.engine.text(id); }
   drop() { this.job = null; this.cues = []; this.onlineID = null; }
-  captionsOff() { this.drop(); this.pickText(null); app.captions = false; this.show(); }
-  caption(id) { this.drop(); this.pickText(id); app.captions = true; this.show(); }
-  async fetched(h) { this.drop(); app.captions = true; const token = this.job = {}; this.loading = h.id; this.show(); try { const c = await Subs.cues(h); if (this.job !== token) return; this.pickText(null); this.cues = c; this.onlineID = h.id; this.onlineNote = null; } catch (e) { if (this.job === token) this.onlineNote = "Ese no se pudo cargar"; } this.loading = null; this.show(); }
+  captionsOff() { this.manualSub = true; this.drop(); this.pickText(null); this.show(); }
+  caption(id) { this.manualSub = true; this.drop(); this.pickText(id); this.show(); }
+  async fetched(h) { this.manualSub = true; this.drop(); const token = this.job = {}; this.loading = h.id; this.show(); try { const c = await Subs.cues(h); if (this.job !== token) return; this.pickText(null); this.cues = c; this.onlineID = h.id; this.onlineNote = null; } catch (e) { if (this.job === token) this.onlineNote = "Ese no se pudo cargar"; } this.loading = null; this.show(); }
   nudge(d) { this.shift = d ? Math.min(60, Math.max(-60, Math.round((this.shift + d) * 100) / 100)) : 0; this.show(); }
   nudgeAudio(d) { this.lag = d ? Math.min(10, Math.max(-10, Math.round((this.lag + d) * 100) / 100)) : 0; this.engine.delay(this.lag); this.show(); }
   pace(r) { this.rate = r; this.engine.speed(r); this.show(); }
@@ -154,19 +169,23 @@ function PlaybackHud({ p }) {
   const d = p.engine.diagnostics || {}, ranges = p.engine.buffered || [];
   const num = (n, unit, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) + " " + unit : "—";
   const ahead = aheadSeconds(ranges, p.position);
-  return <aside class="playback-hud" aria-label="Playback diagnostics" onClick={e => e.stopPropagation()}>
-    <header><strong>Stats for Nerds</strong><button type="button" aria-label="Close diagnostics" onClick={() => { p.hud = false; p.show(); }}>×</button></header>
+  return <aside class="playback-hud" aria-label="Estadísticas de reproducción" onClick={e => e.stopPropagation()}>
+    <header><strong>Estadísticas de reproducción</strong><button type="button" aria-label="Cerrar diagnósticos" onClick={() => { p.hud = false; p.show(); }}>×</button></header>
     <dl>
-      <dt>{d.estimated ? "VLC cache estimate" : "Buffer ahead"}</dt><dd>{num(ahead, "s")}</dd>
-      <dt>Relay cache ahead</dt><dd>{num(d.relayMB, "MiB")}</dd>
-      <dt>Browser prefetch</dt><dd>{num(d.prefetchMB, "MiB")}</dd>
-      <dt>Download / stream</dt><dd>{num(d.throughput || null, "Mbps")} / {num(d.bitrate || null, "Mbps")}</dd>
-      <dt>Dropped frames</dt><dd>{num(d.dropped, "", 0)}</dd>
-      <dt>Audio engine</dt><dd>{d.engine || "—"}{d.wasm ? " · stereo FLAC WASM" : ""}</dd>
-      <dt>Codec / channels</dt><dd>{d.codec || "—"} / {d.channels || "—"}</dd>
-      <dt>Audio decode</dt><dd>{num(d.decodeMs, "ms")} · {num(d.frames, "frames", 0)}</dd>
-      <dt>Fetch + remux</dt><dd>{num(d.remuxMs, "ms")}</dd>
-      <dt>Stalls / quota</dt><dd>{d.stalls ?? "—"} / {d.quota ?? "—"}</dd>
+      <dt>{d.estimated ? "VLC cache estimate" : "Búfer disponible"}</dt><dd>{num(ahead, "s")}</dd>
+      <dt>Caché del relay</dt><dd>{num(d.relayMB, "MiB")}</dd>
+      <dt>Precarga del navegador</dt><dd>{num(d.prefetchMB, "MiB")}</dd>
+      <dt>Descarga / flujo</dt><dd>{num(d.throughput || null, "Mbps")} / {num(d.bitrate || null, "Mbps")}</dd>
+      <dt>FPS renderizados / esperados</dt><dd>{num(d.renderedFps, "", 2)} / {num(d.expectedFps, "", 2)}</dd>
+      <dt>Fotogramas perdidos / totales</dt><dd>{num(d.dropped, "", 0)} / {num(d.total, "", 0)} {Number.isFinite(d.dropPercent) && "(" + d.dropPercent.toFixed(1) + "%)"}</dd>
+      <dt>Fotogramas tardíos / omitidos</dt><dd>{d.late ?? "—"} / {d.skipped ?? "—"}</dd>
+      <dt>Salto máximo / tareas largas</dt><dd>{num(d.maxGap, "ms")} / {d.longTasks ?? "—"}</dd>
+      <dt>Motor de audio</dt><dd>{d.engine || "—"}{d.wasm ? " · FLAC estéreo WASM" : ""}</dd>
+      <dt>Códec / canales</dt><dd>{d.codec || "—"} / {d.channels || "—"}</dd>
+      <dt>Decodificación de audio</dt><dd>{num(d.decodeMs, "ms")} · {num(d.frames, "frames", 0)}</dd>
+      <dt>Descarga + remux</dt><dd>{num(d.remuxMs, "ms")}</dd>
+      <dt>Atascos / cuota</dt><dd>{d.stalls ?? "—"} / {d.quota ?? "—"}</dd>
+      {d.error && <><dt>Error de reproducción</dt><dd>{d.error}</dd></>}
     </dl>
   </aside>;
 }
@@ -195,7 +214,7 @@ function Panel({ p }) {
     tv: ["Mandar a la TV", () => <>{p.engine.canAir && p.loading !== "air" ? row("air", "Escoger mi TV", false, () => p.engine.air(), p.engine.turned ? "Ya está lista para AirPlay" : "Apple TV y TVs con AirPlay") : row("air", "AirPlay", false, () => { if (p.loading !== "air") p.air(); }, p.loading === "air" ? "Preparando el video…" : p.airing || "Apple TV y TVs con AirPlay. Tarda unos segundos en prepararse.")}
       <button type="button" class="opt" onClick={() => { p.save(); if (p.playing) p.toggle(); location.href = "luneta://ver"; }}><span>Abrir la app de luNO-eta<small>Tiene AirPlay y Chromecast. Pica Seguir viendo y continúa donde ibas.</small></span></button>
       <div class="nota"><b>Duplicar pantalla</b>{Host.mac ? "En la barra de arriba de tu Mac abre el Centro de control, pica Duplicar pantalla y escoge tu TV." : "Abre el Centro de control de tu " + Host.gadget + ", pica Duplicar pantalla, escoge tu TV y regresa aquí."}</div></>],
-    versiones: ["Versión", () => r.versions.map((v, i) => row("w" + i, v.name, v.url === r.version.url, () => { if (v.url !== r.version.url) p.change(v); }, Version.size(v)))],
+    versiones: ["Versión", () => <div class="versions">{r.versions.map(v => <StreamRow key={v.url} version={v} active={v.url === r.version.url} onClick={() => { if (v.url !== r.version.url) p.change(v); }} />)}</div>],
     info: ["Información", () => <div class="info"><h3>{r.episode ? r.episode.name : r.title.name}</h3><Facts t={r.title} /><p>{(r.episode && r.episode.overview) || r.title.overview || "Sin descripción."}</p>{r.people && r.people.length > 0 && <div class="folks">{r.people.slice(0, 12).map((x, i) => <div key={i}><Portrait name={x.name} photo={x.photo} size={46} /><span><b>{x.name}</b>{x.role && <small>{x.role}</small>}</span></div>)}</div>}</div>],
     episodios: ["Episodios", () => Title.seasons(r.title).filter(n => n > 0).map(n => [sub(`Temporada ${n}`), ...Title.inSeason(r.title, n).filter(Episode.isOut).map(e => row(e.id, `${e.number}. ${e.name}`, r.episode && e.id === r.episode.id, () => p.jump(e)))])],
   }[p.panel];

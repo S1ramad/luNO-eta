@@ -1,4 +1,5 @@
 import { createContext, options } from "preact";
+import { translateLabel, setLanguage, getLanguage, localGenre } from "../../WebCore/src/i18n.js";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { WinModel } from "./cuentas.js";
 import { NEWEST, Progress, Title, sized } from "../../WebCore/src/nucleo.js";
@@ -6,8 +7,10 @@ import { drawing, tint } from "../../WebCore/src/avatar.js";
 import ICONS from "./iconos.json";
 
 // Las medidas en número son pixeles: esta versión de Preact ya no les pone la unidad
-const before = options.vnode; options.vnode = v => { const s = typeof v.type === "string" && v.props.style; if (s && typeof s === "object") for (const k in s) if (typeof s[k] === "number") s[k] += "px"; if (before) before(v); };
+const before = options.vnode; options.vnode = v => { if (v.props && v.props.translate !== "no") { for (const k of ["children", "text", "label", "placeholder", "aria-label", "title"]) if (typeof v.props[k] === "string") v.props[k] = translateLabel(v.props[k]); else if (k === "children" && Array.isArray(v.props[k])) v.props[k] = v.props[k].map(x => typeof x === "string" ? translateLabel(x) : x); } const s = typeof v.type === "string" && v.props.style; if (s && typeof s === "object") for (const k in s) if (typeof s[k] === "number") s[k] += "px"; if (before) before(v); };
 export const app = new WinModel();
+export const changeAppLanguage = value => { if (setLanguage(value)) app.put({}); };
+export { getLanguage };
 export const PageContext = createContext(null);
 export const usePage = () => useContext(PageContext);
 /** Trabajo que se abandona si la pantalla se cierra o cambia lo que se pidió. */
@@ -75,7 +78,7 @@ export function CatalogRow({ name, c, ranked, least = 1, used }) {
   return <section ref={box}><RowTitle name={name} all={!ranked && l ? () => p.nav.push({ to: "todo", name, catalog: c }) : null} />{bad ? <div class="edge"><Pill text="No cargó. Intentar de nuevo" onClick={() => again(round + 1)} /></div> : l ? <PosterStrip titles={l} ranked={ranked} /> : <div class="ghosts">{Array.from({ length: 12 }, (_, i) => <i key={i} />)}</div>}</section>;
 }
 export function TitleArt({ t }) { const [bad, set] = useState(null); return t.logo && bad !== t.logo ? <div class="logo" role="heading" aria-label={t.name}><Photo url={sized(t.logo, "w500")} eager onBad={() => set(t.logo)} /></div> : <h1 class="name">{t.name}</h1>; }
-export const Facts = ({ t }) => <div class="facts"><span>{Title.facts(t)}</span>{t.rating && <em>★ {t.rating}</em>}</div>;
+export const Facts = ({ t }) => <div class="facts"><span>{[(t.genres || [])[0] && localGenre(t.genres[0]), t.year, t.runtime].filter(Boolean).join("  ·  ")}</span>{t.rating && <em>★ {t.rating}</em>}</div>;
 export const Problem = ({ text, retry }) => <div class="problem"><p>{text}</p>{retry && <Pill text="Intentar de nuevo" onClick={retry} />}</div>;
 
 const open = [];
