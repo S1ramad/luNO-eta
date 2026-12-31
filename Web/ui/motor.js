@@ -5,7 +5,7 @@ import { Film, Mp4Film, Links, Mal, Remote } from "./mkv.js";
 import { APPLE, Host } from "./puente.js";
 import { Cast } from "./tv.js";
 import { audioStatus, currentAudioStatus, previewStream } from "./audio-diagnostics.js";
-import { BUFFER, MIB, ByteLedger, aheadSeconds, appendWithRecovery, bufferRanges, evictionPlan, targetSeconds } from "../../WebCore/src/playback-buffer.js";
+import { BUFFER, MIB, ByteLedger, aheadSeconds, appendWithRecovery, bufferRanges, evictionPlan, targetSeconds, prefetchRange } from "../../WebCore/src/playback-buffer.js";
 export { Peek } from "../../Windows/ui/motor.js";
 
 const Media = window.ManagedMediaSource || window.MediaSource, works = m => !!Media && Media.isTypeSupported(m), wait = ms => new Promise(r => setTimeout(r, ms));
@@ -157,13 +157,17 @@ class Engine {
     if (url.origin !== location.origin || !/^\/__stream\/[a-f0-9]{48}$/.test(url.pathname)) return;
     const poll = async () => {
       if (signal.aborted) return;
-      try { const r = await fetch(url.href + "/stats", { signal, cache: "no-store" }); if (r.ok) this.relay = await r.json(); }
+      try { const r = await fetch(url.href + "/stats" + (this.bitrate ? "?bitrate=" + this.bitrate.toFixed(3) : ""), { signal, cache: "no-store" }); if (r.ok) this.relay = await r.json(); }
       catch { /* Stream may have closed. */ }
       if (!signal.aborted) this.statsTimer = setTimeout(poll, 2000);
     };
     void poll();
   }
   get buffered() { return this.tv ? [] : bufferRanges(video.buffered, this.duration); }
+  get prefetched() {
+    const seconds = this.bitrate > 0 ? (this.relay?.aheadBytes || 0) * 8 / (this.bitrate * 1e6) : 0;
+    return prefetchRange(this.buffered, video.currentTime, this.duration, seconds);
+  }
   get diagnostics() {
     const quality = video.getVideoPlaybackQuality?.(), audio = currentAudioStatus();
     return { ...audio, ...this.monitor.snapshot(quality), ahead: aheadSeconds(this.buffered, video.currentTime),

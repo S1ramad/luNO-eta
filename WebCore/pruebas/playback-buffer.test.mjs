@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BUFFER, MIB, ByteLedger, aheadSeconds, appendWithRecovery, bufferRanges, evictionPlan, targetSeconds } from "../src/playback-buffer.js";
+import { BUFFER, MIB, ByteLedger, aheadSeconds, appendWithRecovery, bufferRanges, evictionPlan, targetSeconds, prefetchRange } from "../src/playback-buffer.js";
 
 test("buffer ranges preserve gaps, clamp to duration and follow seeks", () => {
   const ranges = { length: 3, start: i => [0, 30, 80][i], end: i => [12, 45, 120][i] };
@@ -13,7 +13,10 @@ test("buffer ranges preserve gaps, clamp to duration and follow seeks", () => {
   assert.deepEqual(bufferRanges(ranges, Infinity), []);
 });
 test("byte limits and eviction preserve a rewind window and recover quota", async () => {
-  assert.equal(targetSeconds(1e6), 300);
+  assert.equal(targetSeconds(1e6), 120);
+  assert.ok(targetSeconds(8e6) > 60);
+  assert.deepEqual(prefetchRange([[0, 30]], 10, 100, 90), [[30, 100]]);
+  assert.deepEqual(prefetchRange([[0, 30], [60, 80]], 40, 100, 12), [[40, 52]]);
   assert.equal(targetSeconds(100e6), BUFFER.bytes * 8 / 100e6);
   assert.deepEqual(evictionPlan([[0, 100]], 50), [[0, 38]]);
   assert.deepEqual(evictionPlan([[0, 100]], 50, true), [[0, 48], [65, Infinity]]);

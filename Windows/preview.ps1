@@ -1,11 +1,12 @@
 param(
     [string]$VlcPath = "$env:ProgramFiles\VideoLAN\VLC",
+    [string]$OutputPath = "",
     [switch]$Run
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$out = Join-Path $PSScriptRoot "salida\preview"
+$out = if ($OutputPath) { [System.IO.Path]::GetFullPath($OutputPath) } else { Join-Path $PSScriptRoot "salida\preview" }
 $vlcOut = Join-Path $out "vlc"
 foreach ($name in @("libvlc.dll", "libvlccore.dll", "plugins")) {
     if (-not (Test-Path -LiteralPath (Join-Path $VlcPath $name))) {

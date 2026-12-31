@@ -7,7 +7,7 @@ export class RangeCache {
   }
   open(load) {
     return { id: ++this.serial, load, generation: 0, controller: new AbortController(),
-      cursor: 0, total: null, throughputMbps: 0, warming: false, requests: 0 };
+      cursor: 0, total: null, target: Math.min(this.ahead, 64 * MiB), throughputMbps: 0, warming: false, requests: 0 };
   }
   close(s) {
     clearTimeout(s.timer); s.controller.abort(); s.generation++; s.controller = new AbortController();
@@ -24,6 +24,11 @@ export class RangeCache {
     return s.controller.signal;
   }
   advance(s, end) { s.cursor = Math.max(s.cursor, end); this.touch(s); }
+  setBitrate(s, mbps, seconds = 120) {
+    if (!Number.isFinite(mbps) || mbps <= 0 || mbps > 1000) return;
+    s.target = Math.min(this.ahead, Math.ceil(mbps * 1e6 / 8 * seconds));
+    if (s.requests && s.total) this.warm(s, Math.floor(s.cursor / this.block));
+  }
   async get(s, index) {
     const signal = s.controller.signal, key = s.id + ":" + s.generation + ":" + index;
     if (signal.aborted) throw signal.reason;
@@ -72,7 +77,7 @@ export class RangeCache {
       try {
         for (let index = next; !signal.aborted; index++) {
           const start = index * this.block;
-          if (start >= s.cursor + this.ahead || s.total !== null && start >= s.total) break;
+          if (start >= s.cursor + s.target || s.total !== null && start >= s.total) break;
           if (start < s.cursor - this.block) continue;
           await this.get(s, index);
         }

@@ -1,6 +1,11 @@
 // Shared calculations for the scrubber and bounded MSE buffering.
 export const MIB = 1024 * 1024;
-export const BUFFER = Object.freeze({ target: 300, bytes: 144 * MIB, behind: 12 });
+export const BUFFER = Object.freeze({ target: 120, bytes: 144 * MIB, behind: 12 });
+export function prefetchRange(ranges, time, duration, seconds) {
+  if (!(duration > 0) || !(seconds > 0)) return [];
+  const start = Math.min(duration, time + aheadSeconds(ranges, time));
+  return start < duration ? [[start, Math.min(duration, start + seconds)]] : [];
+}
 
 export function bufferRanges(ranges, duration) {
   if (!ranges || !(duration > 0) || !Number.isFinite(duration)) return [];

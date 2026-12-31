@@ -20,3 +20,5 @@ firma/
 *.ipa
 *.apk
 *.wgt
+Windows/pruebas/bin/
+Windows/pruebas/obj/

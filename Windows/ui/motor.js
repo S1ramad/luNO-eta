@@ -1,6 +1,6 @@
 // Quien reproduce. En Windows es VLC, dentro del programa y detrás de esta página; en un navegador normal, para las pruebas, un <video>.
 import { Host } from "./puente.js";
-import { bufferRanges } from "../../WebCore/src/playback-buffer.js";
+import { bufferRanges, prefetchRange } from "../../WebCore/src/playback-buffer.js";
 let count = 0;
 class Vlc {
   constructor(on) {
@@ -13,8 +13,10 @@ class Vlc {
   get time() { return this.moving ? this.t + Math.min(1, (performance.now() - this.at) / 1000) * (this.rate || 1) : this.t; }
   get duration() { return this.d; }
   // VLC reports cache-fill percentage, not buffered TimeRanges.
-  get buffered() { const end = Math.min(this.d, this.time + (this.cache || 0) / 100 * (this.network ? 15 : 5)); return end > this.time ? [[this.time, end]] : []; }
-  get diagnostics() { return { engine: "libVLC", ...this.stats, estimated: true }; }
+  get buffered() { const end = Math.min(this.d, this.time + (this.cache || 0) / 100 * (this.network ? 4 : 3)); return end > this.time ? [[this.time, end]] : []; }
+  get prefetched() { return prefetchRange(this.buffered, this.time, this.d, this.stats?.cache?.aheadSeconds || 0); }
+  get diagnostics() { return { engine: "libVLC", ...this.stats, throughput: this.stats?.cache?.throughputMbps || this.stats?.throughput,
+    prefetchMB: this.stats?.cache ? this.stats.cache.cacheBytes / 1048576 : null, estimated: true }; }
   play(v) { this.tell(v ? "seguir" : "pausa"); }
   seek(t) { this.t = t; this.at = performance.now(); this.cache = null; this.tell("ir", { t }); }
   volume(v) { this.tell("volumen", { v }); }
