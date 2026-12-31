@@ -18,16 +18,42 @@ export const Links = {
 
 /** Un archivo en internet del que se piden pedazos. */
 export class Remote {
-  constructor(url) { this.origin = url; this.direct = null; this.size = 0; }
+  constructor(url) { this.origin = url; this.direct = null; this.size = 0; this.warming = null; this.cached = null; this.throughputMbps = 0; }
+  cancelWarm() { this.warming?.controller.abort(); this.warming = this.cached = null; }
+  warm(from, count, signal) {
+    if (this.warming || count <= 0 || signal?.aborted || this.cached && from >= this.cached.from &&
+        from < this.cached.from + this.cached.data.length) return;
+    const controller = new AbortController(), stop = () => controller.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    const job = { controller, from, end: from + Math.min(count, 16 * 1024 * 1024) };
+    this.warming = job;
+    job.promise = this.fetch(from, job.end - from, controller.signal).then(data => {
+      if (!controller.signal.aborted && this.warming === job) this.cached = { from, data };
+    }).catch(() => {}).finally(() => {
+      signal?.removeEventListener("abort", stop); if (this.warming === job) this.warming = null;
+    });
+  }
   async read(from, count, signal) {
+    if (this.warming && from >= this.warming.from && from < this.warming.end) await this.warming.promise;
+    if (signal?.aborted) throw signal.reason;
+    const c = this.cached;
+    if (c && from >= c.from && from < c.from + c.data.length) {
+      const prefix = c.data.subarray(from - c.from, Math.min(c.data.length, from - c.from + count));
+      if (prefix.length === count) return prefix;
+      const rest = await this.fetch(from + prefix.length, count - prefix.length, signal);
+      return join(prefix, rest);
+    }
+    return this.fetch(from, count, signal);
+  }
+  async fetch(from, count, signal) {
     if (this.size && from >= this.size) return new Uint8Array(0); let blocked = false, again = false;
     for (let n = 0; n < 3; n++) {
       if (!this.direct) { const l = await Links.real(this.origin, again); if (signal && signal.aborted) throw signal.reason; if (l.url !== this.origin) this.direct = l.url; if (l.size && !this.size) this.size = l.size; }
       const c = new AbortController(), stop = () => c.abort(), t = setTimeout(stop, 25000 + count / 400); if (signal) { if (signal.aborted) throw signal.reason; signal.addEventListener("abort", stop, { once: true }); }
       try {
-        const r = await fetch(this.direct || this.origin, { headers: { Range: `bytes=${from}-${from + Math.max(1, count) - 1}` }, signal: c.signal, cache: "no-store", referrerPolicy: "no-referrer" });
+        const began = performance.now(), r = await fetch(this.direct || this.origin, { headers: { Range: `bytes=${from}-${from + Math.max(1, count) - 1}` }, signal: c.signal, cache: "no-store", referrerPolicy: "no-referrer" });
         if (r.status === 416) return new Uint8Array(0);
-        if (r.status === 206) { if (!this.direct) this.direct = r.url; const z = /\/(\d+)$/.exec(r.headers.get("content-range") || ""); if (z) this.size = Number(z[1]); return new Uint8Array(await r.arrayBuffer()); }
+        if (r.status === 206) { if (!this.direct) this.direct = r.url; const z = /\/(\d+)$/.exec(r.headers.get("content-range") || ""); if (z) this.size = Number(z[1]); const data = new Uint8Array(await r.arrayBuffer()), rate = data.length * 8 / Math.max(1, performance.now() - began) / 1000; this.throughputMbps = this.throughputMbps ? this.throughputMbps * .7 + rate * .3 : rate; return data; }
         c.abort();
       } catch (e) { if (signal && signal.aborted) throw signal.reason; if (e instanceof TypeError && !this.size) blocked = true; } finally { clearTimeout(t); if (signal) signal.removeEventListener("abort", stop); }
       this.direct = null; again = true; if (n < 2) await wait((n + 1) * 500); // la dirección pudo vencer
@@ -168,7 +194,7 @@ class Lane {
   static canSend(t) { return ["A_AAC", "A_AC3", "A_EAC3", "A_OPUS"].some(k => t.codec === k || t.codec.startsWith(k + "/")) && !t.squeezed && (!t.codec.startsWith("A_AAC") || t.setup.length >= 2) && (t.codec !== "A_OPUS" || t.setup.length >= 19); }
   /** Un audio que se convierte a estéreo: sale como FLAC. */
   static async turned(t, some) {
-    if (!some.length) return null; let turner; try { turner = await Turner.open(t); } catch (_) { throw new Mal("No se pudo convertir el audio de esta versión. Prueba con otra."); } const rate = await turner.rate(some); if (!rate) return null; const o = new Out();
+    if (!some.length) return null; let turner; try { turner = await Turner.open(t); } catch (_) { throw new Mal("No se pudo convertir el audio de esta versión. Prueba con otra."); } let rate; try { rate = await turner.rate(some); } catch (e) { turner.close(); throw e; } if (!rate) { turner.close(); return null; } const o = new Out();
     o.box("fLaC", () => { o.zeros(6); o.u16(1); o.zeros(8); o.u16(2); o.u16(16); o.u32(0, Math.min(rate, 65535) * 65536); o.full("dfLa", 0, 0, () => { o.u8(0x80, 0, 0, 34); o.u16(16); o.u16(4096); o.zeros(6); o.u8(rate >> 12, rate >> 4 & 255, (rate & 15) << 4 | 1 << 1 | 0, 15 << 4); o.zeros(4); o.zeros(16); }); });
     const l = new Lane({ sort: "audio", number: t.number, strip: new Uint8Array(0) }, "flac", rate, 4096, o.done()); l.turner = turner; return l;
   }
@@ -206,6 +232,7 @@ const plain = (s, drawn) => { let t = s; if (drawn) { const p = s.split(","); t 
 
 /** La película partida en pedazos de unos 4 segundos, siempre donde hay un cuadro completo. */
 export class Film {
+  close() { for (const lane of this.lanes?.values() || []) lane.turner?.close(); this.lanes?.clear(); this.mkv?.file?.cancelWarm(); }
   static async open(file, head, works, signal) {
     const f = new Film(), m = f.mkv = await Mkv.open(file, head, signal); f.video = Lane.video(m.video); if (!f.video) throw new Mal(NOT_MKV); f.blind = !works(f.video.mime); // el navegador no trae ese formato: hay que pedirla convertida
     f.pieces = []; let a = m.cues[0]; for (const c of m.cues.slice(1)) if (c.time - a.time >= 4 && m.duration - c.time > 1) { f.pieces.push({ from: a, to: c }); a = c; } f.pieces.push({ from: a, to: null });
@@ -215,6 +242,11 @@ export class Film {
     if (!f.sounds.length && !f.mute) throw new Mal("La página no puede abrir el audio de esta versión. Prueba con otra."); return f;
   }
   get duration() { return this.mkv.duration; }
+  prefetch(n, signal) {
+    const p = this.pieces[n]; if (!p || !this.mkv.file) return;
+    const end = p.to ? p.to.cluster + (p.to.inside ?? 65536) + 16 : this.mkv.end;
+    this.mkv.file.warm(p.from.cluster, end - p.from.cluster, signal);
+  }
   index(t) { let a = 0, z = this.pieces.length - 1; while (a < z) { const k = (a + z + 1) >> 1; if (this.pieces[k].from.time <= t + 0.001) a = k; else z = k - 1; } return a; }
   async bytes(n, signal) { if (this.kept && this.kept.n === n) return this.kept; const p = this.pieces[n], end = p.to ? Math.min(this.mkv.end, p.to.cluster + (p.to.inside === null ? 65536 : p.to.inside) + 16) : this.mkv.end, b = await this.mkv.file.read(p.from.cluster, Math.min(2e8, end - p.from.cluster), signal); return this.kept = { n, b, end: p.from.cluster + b.length }; }
   /** Cómo se anuncia un audio; el Dolby lo dice en su primer cuadro. */
@@ -223,11 +255,12 @@ export class Film {
     if (!t.codec.startsWith("A_AAC")) for (const k of [n, n + 1, 0]) if (!first && this.pieces[k]) { const { b } = await this.bytes(k, signal); walk(b, x => { if (x.track === number && x.frames[0]) { const [a, z] = x.frames[0]; first = t.strip.length ? join(t.strip, b.subarray(a, z)) : b.slice(a, z); return false; } }); }
     // Para convertirlo hacen falta varios cuadros: el TrueHD sólo dice cómo está hecho cada cierto tiempo
     const some = []; if (this.turned.has(number)) { const { b } = await this.bytes(this.pieces[n] ? n : 0, signal); walk(b, x => { if (x.track === number) for (const [a, z] of x.frames) some.push(b.slice(a, z)); return some.length < 260; }); }
-    const l = this.turned.has(number) ? await Lane.turned(t, some) : Lane.audio(t, first); if (!l || !this.works(l.mime)) throw new Mal("La página no puede abrir el audio de esta versión. Prueba con otra."); this.lanes.set(number, l); return l;
+    const l = this.turned.has(number) ? await Lane.turned(t, some) : Lane.audio(t, first); if (signal?.aborted) { l?.turner?.close(); throw signal.reason; } if (!l || !this.works(l.mime)) { l?.turner?.close(); throw new Mal("La página no puede abrir el audio de esta versión. Prueba con otra."); } this.lanes.set(number, l); return l;
   }
   /** Baja el pedazo y lo arma. */
   async piece(n, sound, signal) {
     const p = this.pieces[n], { scale } = this.mkv, v = this.video.track, unit = scale / 1e9; let { b, end } = await this.bytes(n, signal), frames, heard, said;
+    this.prefetch(n + 1, signal);
     for (let round = 0; round < 12; round++) {
       frames = []; heard = []; said = []; let open = n === 0, closed = false;
       walk(b, k => {
@@ -387,7 +420,7 @@ export class Mp4Film extends Film {
     const s = t.samples.slice(0, 64), first = s[0], last = s[s.length - 1];
     const bytes = await this.file.read(first.pos, last.pos + last.size - first.pos, signal);
     const frames = s.map(x => bytes.subarray(x.pos - first.pos, x.pos - first.pos + x.size));
-    const lane = await Lane.turned(t, frames); if (!lane || !this.works(lane.mime)) throw new Mal("Audio conversion failed.");
+    const lane = await Lane.turned(t, frames); if (signal?.aborted) { lane?.turner?.close(); throw signal.reason; } if (!lane || !this.works(lane.mime)) { lane?.turner?.close(); throw new Mal("Audio conversion failed."); }
     this.lanes.set(number, lane); return lane;
   }
   async piece(n, sound, signal) {

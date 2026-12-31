@@ -2,12 +2,13 @@
 import { Film, Mp4Film, Links, Mal, Remote } from "./mkv.js";
 import { APPLE, Host } from "./puente.js";
 import { Cast } from "./tv.js";
-import { audioStatus, previewStream } from "./audio-diagnostics.js";
+import { audioStatus, currentAudioStatus, previewStream } from "./audio-diagnostics.js";
+import { BUFFER, MIB, ByteLedger, aheadSeconds, appendWithRecovery, bufferRanges, evictionPlan, targetSeconds } from "../../WebCore/src/playback-buffer.js";
 export { Peek } from "../../Windows/ui/motor.js";
 
 const Media = window.ManagedMediaSource || window.MediaSource, works = m => !!Media && Media.isTypeSupported(m), wait = ms => new Promise(r => setTimeout(r, ms));
 /** Cuánto se baja por adelantado, en segundos. */
-const AHEAD = 45, BEHIND = 30;
+const AHEAD = BUFFER.target;
 
 // Un solo <video> para todo: Safari le da permiso de sonar con el primer toque, y ese permiso es de ese elemento
 export const video = document.createElement("video"); video.className = "sample"; video.playsInline = true; video.setAttribute("webkit-playsinline", ""); video.preload = "auto"; video.hidden = true; document.body.prepend(video); Host.light.wear();
@@ -19,7 +20,8 @@ video.addEventListener("error", () => { if (!video.getAttribute("src")) blessed 
 class Engine {
   constructor(on) {
     this.on = on; this.stop = new AbortController(); this.live = false; this.start = 0; this.gen = 0; this.wish = null; this.lag = 0; this.tv = null; this.home = false; const v = video, s = { signal: this.stop.signal }, add = (k, f) => v.addEventListener(k, f, s);
-    add("playing", () => { this.begin(); on.espera(false); }); add("waiting", () => on.espera(true)); add("seeking", () => { on.espera(true); this.wake(); }); add("seeked", () => { if (v.readyState > 2) on.espera(false); }); add("canplay", () => { if (this.live) on.espera(false); });
+    for (const k of ["progress", "timeupdate", "seeking", "seeked"]) add(k, () => on.buffer?.());
+    add("playing", () => { this.stalled = false; this.begin(); on.espera(false); }); add("waiting", () => { if (this.live && !this.stalled && !v.seeking) this.stalls++; this.stalled = true; on.espera(true); }); add("seeking", () => { on.espera(true); this.wake(); }); add("seeked", () => { if (v.readyState > 2) on.espera(false); }); add("canplay", () => { if (this.live) on.espera(false); });
     add("ended", () => on.fin()); add("pause", () => { if (this.live && !this.tv && !v.ended && !this.mine && on.puesta) on.puesta(false); }); add("play", () => { if (this.live && on.puesta) on.puesta(true); });
     add("error", () => { if (v.error) audioStatus({ error: "Media element error code " + v.error.code }); if (this.missed && v.error && v.getAttribute("src")) return this.missed(v.error); if (v.error && v.getAttribute("src") && !this.stop.signal.aborted) this.fail(this.film ? "Se cortó el video. Intenta de nuevo." : "No se pudo leer esta versión desde la página. Prueba con otra."); });
     add("timeupdate", () => { this.wake(); if (v.webkitAudioDecodedByteCount === 0 && this.live && !this.film && !this.turned && !this.tv && !v.paused && this.deaf !== this.source && v.currentTime - this.start > 2.5) this.mute(); }); for (const k of ["enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged"]) add(k, () => { this.said = undefined; if (on.flota) on.flota(); });
@@ -36,7 +38,7 @@ class Engine {
     audioStatus({ engine: "HLS", codec: null, channels: null, wasm: false });
     const mine = this.gen; if (APPLE || !Media) return this.direct(url, start);
     if (!window.Hls) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "hls.js?1.7.5"; s.onload = ok; s.onerror = () => { s.remove(); no(new Mal("No hay internet. Intenta de nuevo.")); }; document.head.append(s); }); if (mine !== this.gen) return;
-    const H = window.Hls, h = this.hls = new H({ startPosition: start > 0 ? start : 0, maxBufferLength: 40, maxMaxBufferLength: 90, backBufferLength: 60, fragLoadPolicy: { default: { maxTimeToFirstByteMs: 45000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } }); let tries = 0;
+    const H = window.Hls, h = this.hls = new H({ startPosition: start > 0 ? start : 0, maxBufferLength: 12, maxMaxBufferLength: 300, maxBufferSize: BUFFER.bytes, backBufferLength: BUFFER.behind, fragLoadPolicy: { default: { maxTimeToFirstByteMs: 45000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } }); let tries = 0;
     h.on(H.Events.ERROR, (e, d) => { if (!d.fatal || mine !== this.gen) return; audioStatus({ error: "HLS error: " + String(d.type || "unknown") + " / " + String(d.details || "unknown") }); if (d.type === H.ErrorTypes.MEDIA_ERROR && tries++ < 3) h.recoverMediaError(); else if (this.missed) this.missed(d); else this.fail("Se cortó el video. Intenta de nuevo."); }); video.disableRemotePlayback = true; h.loadSource(url); h.attachMedia(video); this.go();
   }
   /** Un MP4 con audio Dolby o DTS: Chrome y Edge enseñan la imagen y se quedan callados sin avisar. Se cambia por la convertida. */
@@ -51,7 +53,8 @@ class Engine {
     audioStatus({ engine: "probing", codec: null, channels: null, wasm: false, error: null });
     try {
       const stream = await previewStream(url, signal); if (old()) return;
-      const file = new Remote(stream); let head = null; try { head = await file.read(0, 393216, signal); } catch (e) { if (old()) return; if (!e.blocked) throw e; audioStatus({ error: "Range access blocked by CORS or network policy." }); } if (old()) return;
+      this.relayStats(stream, signal);
+      const file = this.file = new Remote(stream); let head = null; try { head = await file.read(0, 393216, signal); } catch (e) { if (old()) return; if (!e.blocked) throw e; audioStatus({ error: "Range access blocked by CORS or network policy." }); } if (old()) return;
       const film = head?.[0] === 0x1a ? await Film.open(file, head, works, signal) :
         head ? await Mp4Film.open(file, head, works, signal) : null;
       if (old()) return;
@@ -76,16 +79,37 @@ class Engine {
     const pics = m.addSourceBuffer(film.video.mime), ears = lane && m.addSourceBuffer(lane.mime);
     await this.feed(pics, film.video.opening()); if (ears) { ears.timestampOffset = this.lag; await this.feed(ears, lane.opening()); } this.shifted = false; v.currentTime = this.start; this.target = this.start; this.go();
     while (!old()) {
+      if (this.flushSeek) {
+        this.flushSeek = false; await this.trim(pics, 0, Infinity); if (ears) await this.trim(ears, 0, Infinity);
+        this.ledger = new ByteLedger(); last = -1;
+      }
       if (ears && (lane.track.number !== this.sound || this.shifted)) {
         const next = await film.lane(this.sound, n, signal); if (old()) return; this.shifted = false;
         await this.trim(ears, 0, Infinity); if (next.mime !== lane.mime && ears.changeType) ears.changeType(next.mime); lane = next; const track = film.sounds.find(t => t.number === this.sound); audioStatus({ codec: track?.codec || null, channels: track?.channels || null, wasm: !!lane.turner }); ears.timestampOffset = this.lag; await this.feed(ears, lane.opening()); last = -1;
       }
       const t = v.seeking || !this.live ? v.currentTime || this.target : v.currentTime, e = this.reach(t); this.hopGap(t);
+      if (t - this.lastTrim >= 3) {
+        await this.evict(pics, t); if (ears) await this.evict(ears, t);
+        this.ledger.retain(bufferRanges(pics.buffered, film.duration)); this.lastTrim = t;
+      }
       if (e >= film.duration - 0.5) { if (m.readyState === "open" && !pics.updating) m.endOfStream(); await this.nap(signal); continue; }
-      if (e - t > AHEAD || (m.streaming === false && e - t > 12)) { await this.nap(signal); continue; }
+      if (e - t >= targetSeconds(this.bitrate * 1e6, this.limit) || this.ledger.bytes >= this.limit || (m.streaming === false && e - t > 12)) { await this.nap(signal); continue; }
       n = film.index(e > t ? e + 0.15 : t); if (n === last) { if (++times > 1 && n + 1 < film.pieces.length) n++; } else times = 0; // ya se puso y no cubrió: sigue el de adelante
-      const from = this.seekCount, p = await this.fetch(film, n, lane, signal); if (old()) return; if (this.seekCount !== from && Math.abs(film.index(video.currentTime) - n) > 1 && this.reach(video.currentTime) <= video.currentTime) continue; // ya brincó a otro lado
-      last = n; await this.feed(pics, p.video); if (p.audio && ears) await this.feed(ears, p.audio); if (v.currentTime - BEHIND > 20) { await this.trim(pics, 0, v.currentTime - BEHIND); if (ears) await this.trim(ears, 0, v.currentTime - BEHIND); }
+      const from = this.seekCount, began = performance.now(), p = await this.fetch(film, n, lane, signal); if (old()) return; if (this.seekCount !== from) continue;
+      this.remuxMs = performance.now() - began; this.decode = lane?.turner?.stats || null;
+      const end = film.pieces[n].to?.time ?? film.duration, start = film.pieces[n].from.time;
+      const rate = p.video.byteLength * 8 / Math.max(.01, end - start) / 1e6;
+      this.bitrate = this.bitrate ? this.bitrate * .8 + rate * .2 : rate;
+      if (p.video.byteLength > this.limit) throw new Mal("El segmento de video supera el límite de memoria.");
+      while (!old() && this.seekCount === from && this.ledger.bytes + p.video.byteLength > this.limit) {
+        await this.evict(pics, v.currentTime); if (ears) await this.evict(ears, v.currentTime);
+        this.ledger.retain(bufferRanges(pics.buffered, film.duration));
+        if (this.ledger.bytes + p.video.byteLength <= this.limit) break;
+        await wait(250);
+      }
+      if (old()) return; if (this.seekCount !== from) continue;
+      last = n; await this.feed(pics, p.video); this.ledger.add(start, end, p.video.byteLength);
+      if (p.audio && ears) await this.feed(ears, p.audio);
     }
   }
   /** Si se cae el internet se sigue intentando mientras quede video guardado. */
@@ -104,17 +128,49 @@ class Engine {
     });
   }
   async feed(sb, bytes) {
-    for (let k = 0; ; k++) { await this.done(sb); if (this.media.readyState === "closed") throw new Mal("Se cortó el video. Intenta de nuevo.");
-      try { sb.appendBuffer(bytes); await this.done(sb); return; } catch (e) { if (e.name !== "QuotaExceededError" || k > 40) throw e; if (video.currentTime > 12) await this.trim(sb, 0, video.currentTime - 8); await wait(1000); } }
+    await appendWithRecovery(async () => {
+      await this.done(sb); if (this.media.readyState === "closed") throw new Mal("Se cortó el video. Intenta de nuevo.");
+      sb.appendBuffer(bytes); await this.done(sb);
+    }, async attempt => {
+      this.quota++; this.limit = Math.max(32 * MIB, Math.floor(this.limit * .75)); const t = video.currentTime;
+      await this.evict(sb, t, true, Math.max(3, 15 / (attempt + 1))); await wait(150);
+    });
+  }
+  async evict(sb, t, emergency = false, keepAhead = 15) {
+    await this.done(sb);
+    const ranges = bufferRanges(sb.buffered, this.film?.duration || video.duration);
+    for (const [a, z] of evictionPlan(ranges, t, emergency, keepAhead)) await this.trim(sb, a, z);
   }
   async trim(sb, a, z) { await this.done(sb); if (this.media.readyState === "closed" || !sb.buffered.length) return; try { sb.remove(a, z); await this.done(sb); } catch (e) { /* no había nada */ } }
   nap(signal) { return new Promise(r => { const t = setTimeout(done, 1000), me = this; function done() { clearTimeout(t); me.wake_ = null; r(); } this.wake_ = done; if (signal.aborted) done(); }); }
   wake() { if (this.wake_ && this.film && this.reach(video.currentTime) - video.currentTime < AHEAD) this.wake_(); }
+  relayStats(stream, signal) {
+    this.relay = null;
+    let url; try { url = new URL(stream, location.href); } catch { return; }
+    if (url.origin !== location.origin || !/^\/__stream\/[a-f0-9]{48}$/.test(url.pathname)) return;
+    const poll = async () => {
+      if (signal.aborted) return;
+      try { const r = await fetch(url.href + "/stats", { signal, cache: "no-store" }); if (r.ok) this.relay = await r.json(); }
+      catch { /* Stream may have closed. */ }
+      if (!signal.aborted) this.statsTimer = setTimeout(poll, 2000);
+    };
+    void poll();
+  }
+  get buffered() { return this.tv ? [] : bufferRanges(video.buffered, this.duration); }
+  get diagnostics() {
+    const quality = video.getVideoPlaybackQuality?.(), audio = currentAudioStatus();
+    return { ...audio, ahead: aheadSeconds(this.buffered, video.currentTime),
+      relayMB: this.relay ? this.relay.aheadBytes / 1048576 : null,
+      prefetchMB: this.file?.cached?.data.length / 1048576 || 0,
+      throughput: this.relay?.throughputMbps || this.file?.throughputMbps || 0, bitrate: this.bitrate || 0,
+      dropped: quality?.droppedVideoFrames ?? null, stalls: this.stalls, quota: this.quota,
+      decodeMs: this.decode?.decodeMs ?? null, frames: this.decode?.frames ?? null, remuxMs: this.remuxMs ?? null };
+  }
 
   get time() { if (this.tv) return this.tv.media ? this.tv.at = Math.max(0, this.tv.media.getEstimatedTime()) || this.tv.at : this.tv.at; return this.live ? video.currentTime : this.start; }
   get duration() { if (this.tv) { const m = this.tv.media && this.tv.media.media; return (m && m.duration > 0 && m.duration) || this.tv.long; } const d = this.film ? this.film.duration : video.duration; return isFinite(d) ? d : 0; }
   play(on) { if (this.tv) { const m = this.tv.media, no = () => {}; if (m) on ? m.play(null, no, no) : m.pause(null, no, no); return; } if (on) this.go(); else { this.mine = true; video.pause(); setTimeout(() => { this.mine = false; }, 50); } }
-  seek(t) { if (this.tv) { this.tv.at = t; if (this.tv.media) { this.on.espera(true); Cast.seek(this.tv.media, t); } return; } this.seekCount++; this.target = t; if (!this.live) this.start = t; video.currentTime = t; this.wake(); }
+  seek(t) { if (this.tv) { this.tv.at = t; if (this.tv.media) { this.on.espera(true); Cast.seek(this.tv.media, t); } return; } this.seekCount++; this.target = t; this.file?.cancelWarm(); if (this.film && aheadSeconds(this.buffered, t) === 0) this.flushSeek = true; this.lastTrim = -Infinity; if (!this.live) this.start = t; video.currentTime = t; this.wake(); }
   volume(v) { if (this.tv && this.tv.media) return Cast.volume(Math.min(1, v)); video.volume = Math.min(1, v); video.muted = v === 0; } speed(v) { video.playbackRate = v; } fill(v) { video.style.setProperty("object-fit", v ? "cover" : "contain", "important"); }
   audio(id) { if (this.tv) { if (id !== this.sound) { this.sound = id; if (this.known) this.again(["turned"]); } return; } if (this.turned) { if (id !== this.sound) { this.sound = id; this.on.espera(true); this.turn(this.sub).catch(e => this.on.flota(e.message)); } return; } if (this.film) { if (this.film.sounds.some(t => t.number === id) && id !== this.sound) { this.sound = id; if (this.wake_) this.wake_(); } } else if (video.audioTracks) Array.from(video.audioTracks).forEach((t, i) => { t.enabled = i + 1 === id; }); }
   delay(v) { this.lag = v; if (this.film) { this.shifted = true; if (this.wake_) this.wake_(); } }
@@ -176,7 +232,7 @@ class Engine {
   }
   /** Los subtítulos que vienen en el archivo. */
   line(t) { const l = this.film && this.shown !== null && this.shown !== undefined && this.film.said.get(this.shown); if (!l) return null; const now = l.filter(c => c.start <= t && c.end > t); return now.length ? now.map(c => c.text).join("\n") : null; }
-  reset() { this.gen++; if (this.cut) this.cut.abort(); this.cut = new AbortController(); if (this.hls) { this.hls.destroy(); this.hls = null; } this.film = null; this.turned = null; this.media = null; this.seekCount = 0; if (this.wake_) this.wake_(); if (video.getAttribute("src")) { video.pause(); video.removeAttribute("src"); video.load(); } if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } }
+  reset() { this.gen++; if (this.cut) this.cut.abort(); this.film?.close(); this.file?.cancelWarm(); clearTimeout(this.statsTimer); this.cut = new AbortController(); this.ledger = new ByteLedger(); this.limit = BUFFER.bytes; this.lastTrim = -Infinity; this.bitrate = this.stalls = this.quota = 0; this.decode = this.remuxMs = this.relay = this.file = null; this.flushSeek = this.stalled = false; if (this.hls) { this.hls.destroy(); this.hls = null; } this.film = null; this.turned = null; this.media = null; this.seekCount = 0; if (this.wake_) this.wake_(); if (video.getAttribute("src")) { video.pause(); video.removeAttribute("src"); video.load(); } if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } }
   close() { Cast.ears.delete(this.ear); if (this.tv) { const m = this.tv.media; this.tv = null; if (m && m.playerState !== "IDLE") m.stop(null, () => {}, () => {}); } this.stop.abort(); this.reset(); video.hidden = true; video.style.objectFit = ""; }
 }
 export const engine = on => new Engine(on);

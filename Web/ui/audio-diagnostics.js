@@ -6,6 +6,7 @@ export function audioStatus(update = {}) {
   if (enabled) console.info("[luNO-eta audio]", { ...state });
   return { ...state };
 }
+export const currentAudioStatus = () => ({ ...state });
 if (typeof window !== "undefined") {
   window.lunetaAudioDiagnostics = (on = true) => {
     enabled = !!on;

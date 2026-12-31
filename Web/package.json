@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node armar.mjs",
-    "dev": "node preview.mjs"
+    "dev": "node preview.mjs",
+    "test": "node --test pruebas/audio.test.mjs pruebas/range-cache.test.mjs"
   }
 }
