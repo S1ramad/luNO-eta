@@ -209,8 +209,8 @@ export class Film {
   static async open(file, head, works, signal) {
     const f = new Film(), m = f.mkv = await Mkv.open(file, head, signal); f.video = Lane.video(m.video); if (!f.video) throw new Mal(NOT_MKV); f.blind = !works(f.video.mime); // el navegador no trae ese formato: hay que pedirla convertida
     f.pieces = []; let a = m.cues[0]; for (const c of m.cues.slice(1)) if (c.time - a.time >= 4 && m.duration - c.time > 1) { f.pieces.push({ from: a, to: c }); a = c; } f.pieces.push({ from: a, to: null });
-    f.texts = m.tracks.filter(t => t.sort === "text" && t.codec.startsWith("S_TEXT") && !t.squeezed); f.said = new Map(f.texts.map(t => [t.number, []])); const hear = t => { if (!Lane.canSend(t)) return false; const k = t.codec.startsWith("A_AC3") ? "ac-3" : t.codec.startsWith("A_EAC3") ? "ec-3" : ""; return !k || works(`audio/mp4; codecs="${k}"`); }, turns = works('audio/mp4; codecs="flac"');
-    f.turned = new Set(); f.sounds = m.tracks.filter(t => { if (t.sort !== "audio") return false; if (hear(t)) return true; if (turns && canTurn(t)) { f.turned.add(t.number); return true; } return false; }); f.mute = !m.tracks.some(t => t.sort === "audio"); f.works = works; f.lanes = new Map(); f.kept = null;
+    f.texts = m.tracks.filter(t => t.sort === "text" && t.codec.startsWith("S_TEXT") && !t.squeezed); f.said = new Map(f.texts.map(t => [t.number, []]));
+    f.turned = new Set(); f.sounds = m.tracks.filter(t => { if (t.sort !== "audio") return false; const route = audioRoute(t, works); if (route === "wasm") f.turned.add(t.number); return !!route; }); f.mute = !m.tracks.some(t => t.sort === "audio"); f.works = works; f.lanes = new Map(); f.kept = null;
     if (f.blind) { f.sounds = m.tracks.filter(t => t.sort === "audio"); return f; }
     if (!f.sounds.length && !f.mute) throw new Mal("La página no puede abrir el audio de esta versión. Prueba con otra."); return f;
   }
@@ -247,6 +247,165 @@ export class Film {
     const video = this.video.piece(n, order[0], frames.map((f, i) => ({ a: f.a, z: f.z, key: f.key, long: i + 1 < order.length ? order[i + 1] - order[i] : last, shift: shown[i] - order[i] })), b); let audio = null;
     if (sound && sound.turner && heard.length) { const x = sound.turner.piece(n, heard[0].tick * unit, heard.map(h => b.subarray(h.a, h.z)), sound.scale); if (x.list.length) audio = sound.piece(n, x.from, x.list, x.bytes); }
     else if (sound && heard.length) { const x = heard[0].tick * unit * sound.scale, y = Math.round(x / sound.samples) * sound.samples; audio = sound.piece(n, Math.max(0, Math.round(Math.abs(y - x) <= sound.scale * 0.0015 ? y : x)), heard.map(h => ({ a: h.a, z: h.z, long: sound.samples })), b); }
+    return { video, audio };
+  }
+}
+
+// Read ordinary, non-fragmented MP4 sample tables for files with Dolby/DTS audio.
+// Video is remuxed without re-encoding. The same stereo decoder handles its audio.
+const ascii = (b, p, n = 4) => String.fromCharCode(...b.subarray(p, p + n));
+function atoms(b, start = 0, end = b.length) {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), out = [];
+  for (let p = start; p + 8 <= end;) {
+    let size = v.getUint32(p), head = 8;
+    if (size === 1 && p + 16 <= end) { size = Number(v.getBigUint64(p + 8)); head = 16; }
+    if (!size) size = end - p;
+    if (!Number.isSafeInteger(size) || size < head || p + size > end) break;
+    out.push({ type: ascii(b, p + 4), start: p, body: p + head, end: p + size }); p += size;
+  }
+  return out;
+}
+const child = (b, a, name) => a && atoms(b, a.body, a.end).find(x => x.type === name);
+function sampleEntryType(b, trak) {
+  const mdia = child(b, trak, "mdia"), handler = child(b, mdia, "hdlr");
+  if (!handler || ascii(b, handler.body + 8) !== "soun") return null;
+  const stbl = child(b, child(b, mdia, "minf"), "stbl"), stsd = child(b, stbl, "stsd");
+  return stsd && atoms(b, stsd.body + 8, stsd.end)[0]?.type;
+}
+const mp4Audio = { "ac-3": "A_AC3", "ec-3": "A_EAC3", dtsc: "A_DTS", dtsh: "A_DTS", dtsl: "A_DTS", mlpa: "A_TRUEHD" };
+export function audioRoute(track, works) {
+  if (works('audio/mp4; codecs="flac"') && canTurn(track)) return "wasm";
+  if (!Lane.canSend(track)) return null;
+  const codec = track.codec.startsWith("A_AC3") ? "ac-3" : track.codec.startsWith("A_EAC3") ? "ec-3" : "";
+  return !codec || works('audio/mp4; codecs="' + codec + '"') ? "native" : null;
+}
+const mp4Video = { avc1: ["V_MPEG4/ISO/AVC", "avcC"], avc3: ["V_MPEG4/ISO/AVC", "avcC"],
+  hvc1: ["V_MPEGH/ISO/HEVC", "hvcC"], hev1: ["V_MPEGH/ISO/HEVC", "hvcC"], av01: ["V_AV1", "av1C"] };
+
+function mp4Track(b, trak, number) {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), u = p => v.getUint32(p), h = p => v.getUint16(p);
+  const mdia = child(b, trak, "mdia"), mdhd = child(b, mdia, "mdhd"), handler = child(b, mdia, "hdlr");
+  const stbl = child(b, child(b, mdia, "minf"), "stbl"), stsd = child(b, stbl, "stsd");
+  if (!mdhd || !handler || !stsd) return null;
+  const sort = { vide: "video", soun: "audio" }[ascii(b, handler.body + 8)];
+  if (!sort) return null;
+  const entry = atoms(b, stsd.body + 8, stsd.end)[0]; if (!entry) return null;
+  const scale = u(mdhd.body + (b[mdhd.body] === 1 ? 20 : 12));
+  if (!scale) return null;
+  const lang = h(mdhd.body + (b[mdhd.body] === 1 ? 32 : 20));
+  const language = String.fromCharCode(96 + (lang >> 10 & 31), 96 + (lang >> 5 & 31), 96 + (lang & 31));
+  const t = { number, sort, scale, language, strip: new Uint8Array(), entry: b.slice(entry.start, entry.end),
+    codec: mp4Audio[entry.type] || entry.type, channels: sort === "audio" ? h(entry.body + 16) : null };
+  if (sort === "video") {
+    const spec = mp4Video[entry.type]; if (!spec) return null;
+    const config = atoms(b, entry.body + 78, entry.end).find(x => x.type === spec[1]); if (!config) return null;
+    Object.assign(t, { codec: spec[0], setup: b.slice(config.body, config.end), width: h(entry.body + 24),
+      height: h(entry.body + 26), dolby: new Uint8Array() });
+  }
+  const stsz = child(b, stbl, "stsz"), stts = child(b, stbl, "stts"), stsc = child(b, stbl, "stsc");
+  const offsets = child(b, stbl, "stco") || child(b, stbl, "co64");
+  if (!stsz || !stts || !stsc || !offsets) return null;
+  const fixed = u(stsz.body + 4), count = u(stsz.body + 8);
+  if (!count || count > 2000000) return null;
+  const samples = Array.from({ length: count }, (_, i) => ({ size: fixed || u(stsz.body + 12 + i * 4), key: true }));
+  const runs = (box, f) => { if (!box) return; const n = u(box.body + 4); if (n > count + 1) throw new Mal("Invalid MP4 table."); for (let i = 0; i < n; i++) f(box.body + 8 + i * 8, i); };
+  let at = 0, tick = 0;
+  runs(stts, p => { const n = u(p), delta = u(p + 4); if (n > count - at || !delta) throw new Mal("Invalid MP4 timing.");
+    for (let i = 0; i < n; i++) { Object.assign(samples[at++], { dts: tick, duration: delta, shift: 0 }); tick += delta; } });
+  if (at !== count) return null;
+  const ctts = child(b, stbl, "ctts"); at = 0;
+  runs(ctts, p => { const n = u(p), shift = b[ctts.body] === 1 ? v.getInt32(p + 4) : u(p + 4);
+    if (n > count - at) throw new Mal("Invalid MP4 timing."); for (let i = 0; i < n; i++) samples[at++].shift = shift; });
+  const stss = child(b, stbl, "stss");
+  if (stss) { for (const s of samples) s.key = false; const n = u(stss.body + 4);
+    for (let i = 0; i < n; i++) { const s = samples[u(stss.body + 8 + i * 4) - 1]; if (s) s.key = true; } }
+  const chunks = []; runs(stsc, p => chunks.push([u(p), u(p + 4)]));
+  const total = u(offsets.body + 4), wide = offsets.type === "co64"; at = 0; let run = 0;
+  if (total > count || !chunks.length) return null;
+  for (let c = 0; c < total && at < count; c++) {
+    while (run + 1 < chunks.length && chunks[run + 1][0] <= c + 1) run++;
+    let pos = wide ? Number(v.getBigUint64(offsets.body + 8 + c * 8)) : u(offsets.body + 8 + c * 4);
+    for (let j = 0; j < chunks[run][1] && at < count; j++) { const s = samples[at++]; s.pos = pos; pos += s.size; }
+  }
+  if (at !== count) return null;
+  return Object.assign(t, { samples, duration: tick / scale });
+}
+
+export class Mp4Film extends Film {
+  static async open(file, head, works, signal) {
+    if (ascii(head, 4) !== "ftyp") return null;
+    let moov = null, pos = 0;
+    for (let i = 0; i < 1000; i++) {
+      const h = pos + 16 <= head.length ? head.subarray(pos, pos + 16) : await file.read(pos, 16, signal);
+      if (h.length < 8) return null;
+      const v = new DataView(h.buffer, h.byteOffset, h.byteLength);
+      let size = v.getUint32(0), type = ascii(h, 4);
+      if (size === 1 && h.length >= 16) size = Number(v.getBigUint64(8));
+      if (!Number.isSafeInteger(size) || size < 8) return null;
+      if (type === "moof") return null;
+      if (type === "moov") {
+        if (size > 32e6) throw new Mal("MP4 index is too large.");
+        moov = pos + size <= head.length ? head.slice(pos, pos + size) : await file.read(pos, size, signal); break;
+      }
+      pos += size;
+      if (file.size && pos >= file.size) return null;
+    }
+    if (!moov) return null;
+    const root = atoms(moov)[0]; if (!root) return null;
+    const traks = atoms(moov, root.body, root.end).filter(x => x.type === "trak");
+    if (!traks.some(x => mp4Audio[sampleEntryType(moov, x)])) return null;
+    if (child(moov, root, "mvex")) throw new Mal("El audio de este MP4 fragmentado no se puede convertir aquí. Prueba con otra versión.");
+    const tracks = traks
+      .map((x, i) => mp4Track(moov, x, i + 1)).filter(Boolean);
+    if (!tracks.some(t => t.sort === "audio" && canTurn(t))) return null;
+    const video = tracks.find(t => t.sort === "video"), f = new Mp4Film();
+    if (!video) throw new Mal("MP4 video codec is unsupported.");
+    f.video = Lane.video(video); if (!f.video || !works(f.video.mime)) throw new Mal("MP4 video codec is unsupported.");
+    f.video.entry = video.entry; f.video.scale = video.scale;
+    f.file = file; f.vtrack = video; f.sounds = tracks.filter(t => t.sort === "audio" && canTurn(t));
+    if (!works('audio/mp4; codecs="flac"')) throw new Mal("Stereo FLAC playback is unsupported.");
+    f.turned = new Set(f.sounds.map(t => t.number)); f.works = works; f.lanes = new Map();
+    f.mkv = { tracks, duration: video.duration }; f.texts = []; f.said = new Map(); f.container = "MP4";
+    f.pieces = []; let last = 0;
+    for (const s of video.samples) if (s.key && s.dts / video.scale - last >= 4) {
+      f.pieces.push({ from: { time: last }, to: { time: s.dts / video.scale } }); last = s.dts / video.scale;
+    }
+    f.pieces.push({ from: { time: last }, to: null }); return f;
+  }
+  async sampleBytes(track, from, to, signal) {
+    const samples = track.samples.filter(s => s.dts / track.scale >= from - 0.000001 && s.dts / track.scale < to - 0.000001);
+    if (!samples.length) return { samples, bytes: new Uint8Array(), base: 0 };
+    const base = samples[0].pos, end = samples[samples.length - 1].pos + samples[samples.length - 1].size;
+    if (end - base > 2e8) throw new Mal("MP4 fragment is too large.");
+    const bytes = await this.file.read(base, end - base, signal);
+    if (bytes.length !== end - base) throw new Mal(NO_NET);
+    return { samples, bytes, base };
+  }
+  async lane(number, n, signal) {
+    if (this.lanes.has(number)) return this.lanes.get(number);
+    const t = this.sounds.find(x => x.number === number); if (!t) return null;
+    const s = t.samples.slice(0, 64), first = s[0], last = s[s.length - 1];
+    const bytes = await this.file.read(first.pos, last.pos + last.size - first.pos, signal);
+    const frames = s.map(x => bytes.subarray(x.pos - first.pos, x.pos - first.pos + x.size));
+    const lane = await Lane.turned(t, frames); if (!lane || !this.works(lane.mime)) throw new Mal("Audio conversion failed.");
+    this.lanes.set(number, lane); return lane;
+  }
+  async piece(n, sound, signal) {
+    const p = this.pieces[n], from = p.from.time, to = p.to?.time ?? Infinity;
+    const v = await this.sampleBytes(this.vtrack, from, to, signal);
+    if (!v.samples.length) throw new Mal(NO_NET);
+    const video = this.video.piece(n, v.samples[0].dts, v.samples.map(s => ({
+      a: s.pos - v.base, z: s.pos - v.base + s.size, long: s.duration, shift: s.shift, key: s.key
+    })), v.bytes);
+    let audio = null;
+    if (sound) {
+      const t = this.sounds.find(x => x.number === sound.track.number), a = await this.sampleBytes(t, from, to, signal);
+      if (a.samples.length) {
+        const frames = a.samples.map(s => a.bytes.subarray(s.pos - a.base, s.pos - a.base + s.size));
+        const x = sound.turner.piece(n, a.samples[0].dts / t.scale, frames, sound.scale);
+        if (x.list.length) audio = sound.piece(n, x.from, x.list, x.bytes);
+      }
+    }
     return { video, audio };
   }
 }

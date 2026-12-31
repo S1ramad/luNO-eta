@@ -19,6 +19,14 @@ const preview = spawn(process.execPath, [join(here, "preview.mjs")], {
 let edge, socket;
 try {
   await poll(async () => (await fetch("http://127.0.0.1:17020/__config.js")).ok);
+  for (const name of ["sonido.wasm", "cuadro.wasm"]) {
+    const r = await fetch("http://127.0.0.1:17020/" + name);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("content-type"), "application/wasm");
+    assert.ok(WebAssembly.validate(await r.arrayBuffer()));
+  }
+  const page = await (await fetch("http://127.0.0.1:17020/")).text();
+  assert.match(page, /connect-src 'self'/);
   edge = spawn(process.env.EDGE || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
     ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
       "--remote-debugging-port=0", "--user-data-dir=" + dir, "about:blank"], { stdio: "ignore", windowsHide: true });
@@ -49,6 +57,16 @@ try {
       "e.dispatchEvent(new Event('input',{bubbles:true}));})()");
   };
   await send("Page.navigate", { url: "http://127.0.0.1:17020/" });
+  await poll(() => evaluate("document.readyState === 'complete'"));
+  const audio = await evaluate(`(async () => {
+    if (!window.Sonido) await new Promise((ok, no) => {
+      const s = document.createElement("script"); s.src = "sonido.js"; s.onload = ok; s.onerror = no; document.head.append(s);
+    });
+    const w = await window.Sonido({ locateFile: f => new URL(f, location.href).href });
+    const decoders = [0, 1, 2, 3, 4].map(k => { const p = w._abre(k); if (p) w._cierra(p); return !!p; });
+    return { decoders, flac: MediaSource.isTypeSupported('audio/mp4; codecs="flac"') };
+  })()`);
+  assert.ok(audio.decoders.every(Boolean)); assert.ok(audio.flac);
   await fill("input[type=email]", "test@stremio.local"); await fill("input[type=password]", "test-password");
   await click("Entrar con Stremio");
   await poll(() => evaluate("!!document.querySelector('[aria-label=\"Tu perfil y ajustes\"]')"));

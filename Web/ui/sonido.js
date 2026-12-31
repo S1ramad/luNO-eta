@@ -1,6 +1,6 @@
 // El audio que este navegador no trae (Dolby, DTS, TrueHD) se convierte aquí mismo a estéreo, conforme se va viendo. sonido.wasm sólo se baja si hace falta.
 let kit = null;
-const load = () => kit = kit || new Promise((r, no) => { const s = document.createElement("script"); s.src = "sonido.js"; s.onload = () => window.Sonido({ locateFile: f => f }).then(r, no); s.onerror = no; document.head.append(s); }).catch(e => { kit = null; throw e; });
+const load = () => kit = kit || new Promise((r, no) => { const s = document.createElement("script"); s.src = "sonido.js"; s.onload = () => window.Sonido({ locateFile: f => new URL(f, s.src).href }).then(r, no); s.onerror = no; document.head.append(s); }).catch(e => { kit = null; throw e; });
 const KINDS = [["A_AC3", 0], ["A_EAC3", 1], ["A_DTS", 2], ["A_TRUEHD", 3], ["A_MLP", 4]], kindOf = t => { const k = KINDS.find(x => t.codec === x[0] || t.codec.startsWith(x[0] + "/")); return k ? k[1] : -1; };
 export const canTurn = t => kindOf(t) >= 0 && !t.squeezed;
 

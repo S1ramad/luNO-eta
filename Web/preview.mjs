@@ -3,9 +3,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { createReadStream, readFileSync, statSync } from "node:fs";
 import { dirname, extname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRelay } from "./relay.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, ".."), out = resolve(here, "salida");
 const live = process.argv.includes("--live-stremio"), port = Number(process.env.PORT || 7020);
+const relay = createRelay();
 const build = spawnSync(process.execPath, [resolve(here, "armar.mjs")], { cwd: here, stdio: "inherit" });
 if (build.status !== 0) process.exit(build.status || 1);
 const child = spawn(process.env.PYTHON || (process.platform === "win32" ? "python" : "python3"),
@@ -38,6 +40,9 @@ child.stdout.on("data", async data => {
       req.headers.origin && req.headers.origin !== "http://" + host ||
       req.headers["sec-fetch-site"] === "cross-site") { res.writeHead(403).end(); return; }
     const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/__stream" || url.pathname.startsWith("/__stream/")) {
+      void relay(req, res, url); return;
+    }
     if (url.pathname.startsWith("/__mock/")) {
       const proxy = http.request({ hostname: "127.0.0.1", port: mockPort, method: req.method,
         path: req.url.slice("/__mock".length), headers: req.headers }, r => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });

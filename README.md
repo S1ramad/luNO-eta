@@ -38,6 +38,10 @@ The static output in `Web/salida/` uses relative assets and can be hosted under 
 
 Browser playback depends on the stream's audio codec and whether the provider permits cross-origin access. A stream can show video while its audio is unsupported. If playback is silent, try a stream with AAC or another browser-supported stereo track and check the browser console for CORS errors.
 
+The local Web preview relays HTTPS byte ranges through the loopback server for browser access. Supported MKV and non-fragmented MP4 Dolby/DTS tracks can be converted to stereo with the bundled WASM decoder. Static hosting cannot use the local relay. Fragmented MP4, unsupported video codecs and streams without usable byte ranges may still require another version.
+
+To inspect playback, open the browser console and run `lunetaAudioDiagnostics(true)`. Start a stream to see the engine, codec, channel count, WASM status and errors. Run `lunetaAudioDiagnostics(false)` to stop logging. Diagnostics omit stream URLs.
+
 ## Licensing and attribution
 
 Luneta's original README reserves all rights to its original code. The source is publicly available for reading, and no license granting use or redistribution of that code was identified. Obtain the necessary permission from Keven Loya before using or distributing the fork.

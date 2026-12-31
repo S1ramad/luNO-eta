@@ -6,6 +6,11 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url)), tv = resolve(here, "../WebCore"), { build } = createRequire(tv + "/package.json")("esbuild"), out = here + "/salida";
 rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true }); cpSync(here + "/app", out, { recursive: true });
+// Fail the build if either standalone WASM decoder is missing or invalid.
+for (const name of ["sonido.wasm", "cuadro.wasm"]) {
+  const bytes = readFileSync(out + "/" + name);
+  if (!WebAssembly.validate(bytes)) throw new Error("Invalid WASM asset: " + name);
+}
 // Las pantallas son las de Windows y WebCore; lo propio de cada aparato lo contestan puente.js y motor.js de aquí
 const bridge = { name: "puente", setup(b) { b.onResolve({ filter: /^\.\/(platform|puente)\.js$/ }, () => ({ path: here + "/ui/puente.js" })); b.onResolve({ filter: /^\.\/motor\.js$/ }, () => ({ path: here + "/ui/motor.js" })); } };
 await build({ entryPoints: [here + "/ui/luneta.jsx"], bundle: true, minify: true, target: ["safari16.4", "chrome111"], format: "iife", outfile: out + "/luneta.js", jsx: "automatic", jsxImportSource: "preact", nodePaths: [tv + "/node_modules"], plugins: [bridge], legalComments: "none", define: { "process.env.NODE_ENV": '"production"' }, logLevel: "warning" });
