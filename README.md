@@ -38,6 +38,8 @@ Run `npm run dev -- --live-stremio` to use a real Stremio account with the local
 
 For an automated Edge smoke test on Windows, run `node Web/pruebas/preview.mjs` from the repository root. The preview requires a secure browser context, which localhost provides.
 
+To stage a Windows development build, run `./Windows/preview.ps1` from the repository root. It requires the .NET SDK, Node.js, WebView2 and an installed x64 VLC 3. Supply `-VlcPath` if VLC is installed elsewhere. Add `-Run` to launch the staged executable. Configure the intended Supabase and addon endpoints before signing in to the native app.
+
 The static output in `Web/salida/` uses relative assets and can be hosted under a GitHub Pages project path over HTTPS. Pages serves the static app only. The development mock and proxy require the local preview server. Live services must allow the deployment origin through CORS, and playback depends on stream and addon policies.
 
 ## Licensing and attribution
