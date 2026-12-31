@@ -33,7 +33,7 @@ class Engine {
   /** El video convertido viene en HLS. Safari lo abre solo; a los demás les ayuda hls.js, que nada más se baja si hace falta. */
   async stream(url, start) {
     const mine = this.gen; if (APPLE || !Media) return this.direct(url, start);
-    if (!window.Hls) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/hls.js?1.7.5"; s.onload = ok; s.onerror = () => { s.remove(); no(new Mal("No hay internet. Intenta de nuevo.")); }; document.head.append(s); }); if (mine !== this.gen) return;
+    if (!window.Hls) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "hls.js?1.7.5"; s.onload = ok; s.onerror = () => { s.remove(); no(new Mal("No hay internet. Intenta de nuevo.")); }; document.head.append(s); }); if (mine !== this.gen) return;
     const H = window.Hls, h = this.hls = new H({ startPosition: start > 0 ? start : 0, maxBufferLength: 40, maxMaxBufferLength: 90, backBufferLength: 60, fragLoadPolicy: { default: { maxTimeToFirstByteMs: 45000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } }); let tries = 0;
     h.on(H.Events.ERROR, (e, d) => { if (!d.fatal || mine !== this.gen) return; if (d.type === H.ErrorTypes.MEDIA_ERROR && tries++ < 3) h.recoverMediaError(); else if (this.missed) this.missed(d); else this.fail("Se cortó el video. Intenta de nuevo."); }); video.disableRemotePlayback = true; h.loadSource(url); h.attachMedia(video); this.go();
   }

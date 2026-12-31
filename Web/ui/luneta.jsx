@@ -4,7 +4,7 @@ import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Field, Icon, Modal, PageContext, Password, Pill, Round, ShelfMark, app, useTask } from "../../Windows/ui/kit.jsx";
 import { Actor, AllGenres, AllOf, Catalogs, Detail, History, Home, MyList, OneGenre, Platform, Search, Tastes } from "../../Windows/ui/paginas.jsx";
-import { LinkForm, Profiles, Settings } from "../../Windows/ui/cuenta.jsx";
+import { LinkForm, Profiles, Settings, SignIn as AccountSignIn } from "../../Windows/ui/cuenta.jsx";
 import { PlayerScreen } from "../../Windows/ui/reproductor.jsx";
 import { Addon } from "../../WebCore/src/nucleo.js";
 import { ALONE, APPLE, Store, TOUCH } from "./puente.js";
@@ -80,7 +80,7 @@ let nav = null, owner = null;
 function Root() {
   const [, tick] = useState(0); useEffect(() => app.watch(() => tick(n => n + 1)), []); const s = app.stage, who = s + (app.profile ? app.profile.id : "") + app.day; if (owner !== who) { owner = who; nav = new Nav(); } const r = app.playing;
   useLayoutEffect(() => { document.documentElement.classList.toggle("watching", !!r); }, [!!r]);
-  return s === "entrar" ? <SignIn /> : s === "perfiles" ? <Profiles /> : <><Shell key={who} nav={nav} hidden={!!r} />{r && <PlayerScreen key={r.videoID + r.version.url} request={r} />}</>;
+  return s === "entrar" ? <AccountSignIn /> : s === "perfiles" ? <Profiles /> : <><Shell key={who} nav={nav} hidden={!!r} />{r && <PlayerScreen key={r.videoID + r.version.url} request={r} />}</>;
 }
 
 document.documentElement.classList.toggle("dedo", TOUCH); document.documentElement.classList.toggle("sola", ALONE);

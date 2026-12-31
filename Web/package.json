@@ -1,0 +1,9 @@
+{
+  "name": "luno-eta-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node armar.mjs",
+    "dev": "node preview.mjs"
+  }
+}

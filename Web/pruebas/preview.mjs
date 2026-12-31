@@ -1,0 +1,82 @@
+// Local browser smoke test. Requires Microsoft Edge on Windows.
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const here = fileURLToPath(new URL("..", import.meta.url));
+const dir = await mkdtemp(join(tmpdir(), "luno-eta-edge-"));
+const delay = n => new Promise(r => setTimeout(r, n));
+const poll = async f => {
+  for (let i = 0; i < 100; i++) { try { const v = await f(); if (v) return v; } catch {} await delay(200); }
+  throw new Error("Timed out waiting for preview");
+};
+const preview = spawn(process.execPath, [join(here, "preview.mjs")], {
+  env: { ...process.env, PORT: "17020", LUNETA_PREVIEW_TEST: "1" }, stdio: ["pipe", "pipe", "inherit"], windowsHide: true,
+});
+let edge, socket;
+try {
+  await poll(async () => (await fetch("http://127.0.0.1:17020/__config.js")).ok);
+  edge = spawn(process.env.EDGE || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
+      "--remote-debugging-port=0", "--user-data-dir=" + dir, "about:blank"], { stdio: "ignore", windowsHide: true });
+  const port = await poll(async () => (await readFile(join(dir, "DevToolsActivePort"), "utf8")).split("\n")[0]);
+  const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
+  socket = new WebSocket(targets.find(t => t.type === "page").webSocketDebuggerUrl);
+  await new Promise((r, no) => { socket.onopen = r; socket.onerror = no; });
+  let seq = 0; const waiting = new Map();
+  socket.onmessage = e => { const d = JSON.parse(e.data); if (waiting.has(d.id)) { const [ok, no] = waiting.get(d.id); waiting.delete(d.id); d.error ? no(d.error) : ok(d.result); } };
+  const send = (method, params = {}) => new Promise((ok, no) => {
+    const id = ++seq; waiting.set(id, [ok, no]); socket.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async expression => {
+    const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const click = async label => {
+    const expr = "Array.from(document.querySelectorAll('button')).find(e=>e.getAttribute('aria-label')===" + JSON.stringify(label) + "||e.textContent.trim()===" + JSON.stringify(label) + ")";
+    try { await poll(() => evaluate("!!(" + expr + ")")); }
+    catch { throw new Error("Missing button " + label + ": " + (await evaluate("document.body.innerText")).slice(0, 1500)); }
+    await evaluate("(" + expr + ").click()");
+  };
+  const fill = async (selector, value) => {
+    await poll(() => evaluate("!!document.querySelector(" + JSON.stringify(selector) + ")"));
+    await evaluate("(()=>{const e=document.querySelector(" + JSON.stringify(selector) + ");" +
+      "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e," + JSON.stringify(value) + ");" +
+      "e.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  };
+  await send("Page.navigate", { url: "http://127.0.0.1:17020/" });
+  await click("Iniciar sesión"); await fill("input[type=email]", "kevin@prueba.mx"); await fill("input[type=password]", "una-clave-larga");
+  await click("Entrar"); await click("Agregar"); await fill('input[placeholder="Nombre"]', "Prueba");
+  await click("Crear perfil"); await click("Prueba");
+  await poll(() => evaluate("!!document.querySelector('[aria-label=\"Tu perfil y ajustes\"]')"));
+  await evaluate("document.querySelector('[aria-label=\"Tu perfil y ajustes\"]').click()");
+  await click("Ajustes"); await fill("input[placeholder=\"Correo de Stremio\"]", "test@stremio.local");
+  await fill('input[aria-label="Contraseña de Stremio"]', "test-password"); await click("Vincular Stremio");
+  try { await poll(() => evaluate("document.body.innerText.includes('Cuenta vinculada')")); }
+  catch { throw new Error("Link failed: " + (await evaluate("document.body.innerText")).slice(-1800)); }
+  assert.equal(await evaluate("document.body.innerText.includes('test@stremio.local')"), true);
+  await click("Sincronizar ahora");
+  await evaluate("document.querySelector('[role=dialog] button[aria-label=\"Cerrar\"]').click()");
+  const poster = "document.querySelector('button.poster[aria-label*=\"Película de prueba\"]')";
+  await poll(() => evaluate("!!(" + poster + ") || Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Más información')"));
+  await evaluate("if (" + poster + ") (" + poster + ").click(); else Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Más información').click()");
+  await click("Marcar como visto"); await click("Marcar como no visto");
+  await click("1080p Latino");
+  try { await poll(() => evaluate("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Ver en 1080p'))")); }
+  catch { throw new Error("Playback setup: " + (await evaluate("document.body.innerText")).slice(-1800)); }
+  await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Ver en 1080p')).click()");
+  try { await poll(() => evaluate("Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>0)")); }
+  catch { throw new Error("Playback: " + await evaluate("JSON.stringify({text:document.body.innerText.slice(-1200),videos:Array.from(document.querySelectorAll('video')).map(v=>({src:v.currentSrc,error:v.error?.message,ready:v.readyState}))})")); }
+  console.log("Preview login, profile, Stremio linking, watched toggle and playback passed.");
+} finally {
+  socket?.close(); edge?.kill(); preview.stdin.end();
+  await Promise.race([new Promise(r => preview.once("exit", r)), delay(3000)]);
+  if (preview.exitCode === null) preview.kill();
+  await delay(1000);
+  if (dirname(resolve(dir)) === resolve(tmpdir()) && basename(dir).startsWith("luno-eta-edge-"))
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+}

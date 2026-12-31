@@ -4,7 +4,7 @@ Unicode true
 !include x64.nsh
 !include LogicLib.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Luneta"
-!define VER "0.9.9"
+!define VER "0.1.0-alpha"
 Name "Luneta"
 OutFile "..\salida\Luneta-Windows.exe"
 InstallDir "$LOCALAPPDATA\Programs\Luneta"
@@ -13,11 +13,11 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 ManifestDPIAware true
 BrandingText "Luneta ${VER}"
-VIProductVersion "0.9.9.0"
+VIProductVersion "0.1.0.0"
 VIAddVersionKey /LANG=0 "ProductName" "Luneta"
 VIAddVersionKey /LANG=0 "FileDescription" "Instalador de Luneta"
-VIAddVersionKey /LANG=0 "FileVersion" "0.9.9"
-VIAddVersionKey /LANG=0 "ProductVersion" "0.9.9"
+VIAddVersionKey /LANG=0 "FileVersion" "${VER}"
+VIAddVersionKey /LANG=0 "ProductVersion" "${VER}"
 VIAddVersionKey /LANG=0 "LegalCopyright" ""
 !define MUI_ICON "luneta.ico"
 !define MUI_UNICON "luneta.ico"
