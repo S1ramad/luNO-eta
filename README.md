@@ -26,7 +26,18 @@ Install Node.js and Python. From the repository root run `npm ci --prefix WebCor
 
 For an offline mock preview, run `npm run dev --prefix Web` and sign in with `test@stremio.local` / `test-password`. The alternate mock account is `other@stremio.local` with the same password. Mock data resets when the server stops.
 
-To launch Windows from the repository root run `./Windows/preview.ps1 -Run). It requires the .NET SDK, Node.js, WebView2 and an installed x64 VLC 3. Supply `-VlcPath` if VLC is installed elsewhere. Windows checks GitHub releases at startup and offers to open the release page when a newer version is available.
+To launch Windows from the repository root run `./Windows/preview.ps1 -Run`. It requires the .NET SDK, Node.js, WebView2 and an installed x64 VLC 3. Supply `-VlcPath` if VLC is installed elsewhere. Windows checks GitHub releases at startup and offers to open the release page when a newer version is available.
+
+## Roku TV sideloading
+
+1. Connect the Roku and Windows computer to the same local network. Install Node.js and Python 3, then run `npm ci --prefix Roku` from the repository root.
+2. On the Roku remote press Home three times, Up twice, then Right, Left, Right, Left, Right. Enable the Development Application Installer, accept the developer agreement, and set a password. The Roku restarts.
+3. Note the IP address shown on the developer screen. In PowerShell, run `./Roku/sideload.ps1 -RokuIp 192.168.1.50`, replacing the example IP with your Roku's address. Enter the developer password at the secure prompt. The script builds and verifies `Roku/salida/luNO-eta-roku.zip` and uploads it using Digest authentication.
+4. Open luNO-eta on the TV. Scan the QR code with your phone and approve Stremio sign-in, or choose email sign-in. In Settings, use Sync Now to retry pending changes and press `*` during playback to toggle statistics.
+
+To build without installing, run `npm run build --prefix Roku`. Run `npm test --prefix Roku` for the compiler, package validation, native codec tests and local mock integration tests. Sideloading replaces the current development channel on the device. The Roku registry is device-local storage. Do not share the QR code, password or private addon URLs.
+
+See [Roku developer setup](https://developer.roku.com/dev/docs/developer-setup) for the official device instructions. Physical playback and remote navigation should be checked on the target Roku model.
 
 ## Building and testing
 
