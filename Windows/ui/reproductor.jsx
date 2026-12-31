@@ -7,6 +7,7 @@ import { Pick, Subs, head } from "../../WebCore/src/pistas.js";
 import { Peek, engine } from "./motor.js";
 import { Host, KIND, Store } from "./puente.js";
 import { PlaybackClock } from "../../WebCore/src/stremio-sync.js";
+import { aheadSeconds } from "../../WebCore/src/playback-buffer.js";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2], speedName = r => r === 1 ? "1x" : r + "x";
 /** Pantalla completa. La pone y la quita el programa. */
@@ -21,7 +22,7 @@ class Player {
     Object.assign(this, { rawAudio: [], rawText: [], cues: [], started: false, closed: false, watched: 0, tick0: performance.now(), lastSave: 0, watch: null, decided: false, searched: false, picked: false });
     const v = Store.get("volumen"); this.vol = v === null ? 1 : Math.min(1.5, Math.max(0, Number(v))); this.muted = false;
     const n = r.episode && Title.after(r.title, r.episode); this.following = n && Episode.isOut(n) ? n : null; this.skips = new Skipper(r, this.following); this.offer = null; this.original = r.title.original || (r.title.genres.some(g => g === "Animación" || g === "Anime") ? "ja" : null);
-    this.engine = engine({ listo: () => { this.live = true; this.engine.volume(this.muted ? 0 : this.vol); if (this.rate !== 1) this.engine.speed(this.rate); if (this.lag) this.engine.delay(this.lag); if (this.filled) this.engine.fill(true); if (!this.playing) this.engine.play(false); this.poke(); setTimeout(() => { if (!this.closed && this.vista) this.vista.warm(); }, 3000); }, espera: v => { if (this.waiting !== v) { this.waiting = v; this.show(); } }, fin: () => this.ended(), error: (t, d) => this.fail(t, d), pistas: l => this.found(l), flota: note => { if (note) { this.notice = note; clearTimeout(this.noticing); this.noticing = setTimeout(() => { this.notice = null; this.show(); }, 7000); } this.poke(); }, mudo: () => this.hush(), ficha: () => this.card(), puesta: v => { if (this.playing !== v && !this.closed) { this.playing = v; if (!v) this.save(); this.poke(); } } });
+    this.engine = engine({ buffer: () => { if (this.controls || this.hud) this.show(); }, listo: () => { this.live = true; this.engine.volume(this.muted ? 0 : this.vol); if (this.rate !== 1) this.engine.speed(this.rate); if (this.lag) this.engine.delay(this.lag); if (this.filled) this.engine.fill(true); if (!this.playing) this.engine.play(false); this.poke(); setTimeout(() => { if (!this.closed && this.vista) this.vista.warm(); }, 3000); }, espera: v => { if (this.waiting !== v) { this.waiting = v; this.show(); } }, fin: () => this.ended(), error: (t, d) => this.fail(t, d), pistas: l => this.found(l), flota: note => { if (note) { this.notice = note; clearTimeout(this.noticing); this.noticing = setTimeout(() => { this.notice = null; this.show(); }, 7000); } this.poke(); }, mudo: () => this.hush(), ficha: () => this.card(), puesta: v => { if (this.playing !== v && !this.closed) { this.playing = v; if (!v) this.save(); this.poke(); } } });
     this.timer = setInterval(() => this.tick(), 200); this.begin(); this.subs(); this.poke();
   }
   show() { if (!this.closed) this.draw(); }
@@ -71,7 +72,7 @@ class Player {
     const d = this.engine.duration; if (d > 0) this.duration = d; this.position = Math.min(this.engine.time, d || Infinity);
     this.clock.sample(this.position, this.playing && !this.waiting, now, this.rate);
     if (this.playing && !this.waiting && this.position !== was) { const first = !this.started; this.watched += step; this.started = true; if (first && app.stremioState) this.save(); }
-    const tv = this.engine.tv; if (tv) this.engine.words(this.onlineID || (this.captionID !== null && tv.word) || null); this.line = tv || (this.engine.turned && this.engine.turned.burned) ? null : this.cues.length ? Subs.line(this.position - this.shift, this.cues) : this.engine.line ? this.engine.line(this.position) : null; if (this.engine.say) this.engine.say(this.line); if (this.started && this.playing && Date.now() - this.lastSave > 8000) this.save(); if (this.offering() || this.controls || this.line !== old) this.show();
+    const tv = this.engine.tv; if (tv) this.engine.words(this.onlineID || (this.captionID !== null && tv.word) || null); this.line = tv || (this.engine.turned && this.engine.turned.burned) ? null : this.cues.length ? Subs.line(this.position - this.shift, this.cues) : this.engine.line ? this.engine.line(this.position) : null; if (this.engine.say) this.engine.say(this.line); if (this.started && this.playing && Date.now() - this.lastSave > 8000) this.save(); if (this.offering() || this.controls || this.hud || this.line !== old) this.show();
   }
   save(finished = false) {
     if (!this.started || this.duration <= 0) return; this.lastSave = Date.now(); const { r } = this;
@@ -126,7 +127,7 @@ export function PlayerScreen({ request: r }) {
   useLayoutEffect(() => () => p.close(), []); useEffect(() => { if (Host.wide) Host.wide(Screen.heard); }, []);
   useEffect(() => {
     const f = () => tick(n => n + 1); Screen.ears.add(f); Host.tell("viendo", { on: true, titulo: r.episode ? `${r.title.name}, ${Episode.code(r.episode)}` : r.title.name }); if (document.activeElement) document.activeElement.blur();
-    const keys = e => { if (e.ctrlKey || e.altKey || e.metaKey) return; const k = e.key.toLowerCase(), slider = document.activeElement && document.activeElement.tagName === "INPUT", acts = { " ": () => p.toggle(), k: () => p.toggle(), mediaplaypause: () => p.toggle(), arrowleft: () => p.hop(-10), arrowright: () => p.hop(10), j: () => p.hop(-10), l: () => p.hop(10), arrowup: () => p.volume(p.vol + 0.05), arrowdown: () => p.volume(p.vol - 0.05), m: () => p.mute(), f: () => Screen.set(!Screen.on), f11: () => Screen.set(!Screen.on), n: () => p.next(), s: () => p.skip(), mediatracknext: () => p.next(), escape: () => p.escape(), backspace: () => p.leave(), browserback: () => p.leave(), home: () => p.go(0) }; const a = acts[k];
+    const keys = e => { if (e.ctrlKey || e.altKey || e.metaKey) return; const k = e.key.toLowerCase(); if (e.shiftKey && k === "d") { e.preventDefault(); if (!e.repeat) { p.hud = !p.hud; p.show(); } return; } const slider = document.activeElement && document.activeElement.tagName === "INPUT", acts = { " ": () => p.toggle(), k: () => p.toggle(), mediaplaypause: () => p.toggle(), arrowleft: () => p.hop(-10), arrowright: () => p.hop(10), j: () => p.hop(-10), l: () => p.hop(10), arrowup: () => p.volume(p.vol + 0.05), arrowdown: () => p.volume(p.vol - 0.05), m: () => p.mute(), f: () => Screen.set(!Screen.on), f11: () => Screen.set(!Screen.on), n: () => p.next(), s: () => p.skip(), mediatracknext: () => p.next(), escape: () => p.escape(), backspace: () => p.leave(), browserback: () => p.leave(), home: () => p.go(0) }; const a = acts[k];
       if (!a || (slider && k.startsWith("arrow")) || (p.panel && (k === "arrowup" || k === "arrowdown"))) return; if (k !== "home" && document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); if (e.repeat && !k.startsWith("arrow")) return; e.preventDefault(); a(); };
     const back = e => { if (e.button === 3) { e.preventDefault(); p.leave(); } }; window.addEventListener("keydown", keys); window.addEventListener("mouseup", back);
     return () => { Screen.ears.delete(f); window.removeEventListener("keydown", keys); window.removeEventListener("mouseup", back); setTimeout(() => { if (!app.playing) { Host.tell("viendo", { on: false }); Screen.set(false); } }, 0); };
@@ -135,12 +136,13 @@ export function PlayerScreen({ request: r }) {
   return <div class={"player " + (p.controls ? "" : "quiet ") + (p.waiting && p.playing ? "espera " : "") + (p.drag !== null ? "arrastra" : "")} onMouseMove={e => { if (!Host.touch && (e.movementX || e.movementY)) p.poke(); }} onMouseLeave={() => { if (!Host.touch && p.playing && !p.panel && p.live && !p.problem) { p.controls = false; p.show(); } }} onWheel={e => { if (!p.panel) p.volume(p.vol - Math.sign(e.deltaY) * 0.05); }}>
     {(!p.live || p.engine.tv) && <div class="before"><Photo url={sized(r.title.background, "w1280")} eager /><i /></div>}
     <div class="tapzone" onClick={e => p.tap(e)} onDblClick={() => { if (!Host.touch) Screen.set(!Screen.on); }} />
+    {p.hud && <PlaybackHud p={p} />}
     {p.line && !p.problem && <div class={"caption " + (p.controls ? "up" : "")} style={{ fontSize: `calc(${app.captionSize / 26} * clamp(20px, 2.35vw, 64px))` }}><span>{p.line}</span></div>}
     {p.offer && !p.problem && !p.panel && (p.offer.fresh || p.controls) && <button type="button" class={"skip " + (p.controls ? "up" : "")} onClick={() => p.skip()}><Icon name="skip_next" />{p.offer.text}</button>}
     {p.waiting && p.playing && !p.problem && <div class="mid"><Spinner size={64} /></div>}{p.engine.tv && !p.problem && <div class="lejos"><Icon name="cast" size={22} /><b>{p.engine.tv.media ? "Viendo en " : "Mandando a "}{p.engine.tv.name}</b>{p.engine.tv.other && <small>Allá suena el audio principal del archivo.</small>}</div>}{p.notice && !p.problem && <div class="lejos"><small>{p.notice}</small></div>}{p.flash && <div class="mid"><div class="flash"><Icon name={p.flash.icon} size={40} /><b>{p.flash.text}</b></div></div>}
     {p.problem ? <div class="fail"><h3>{p.problem}</h3><p>{r.version.name}</p><div class="answers"><Pill text="Intentar de nuevo" strong onClick={() => p.retry()} />{r.versions && r.versions.length > 1 && <Pill text="Probar otra versión" onClick={() => { p.problem = null; p.panel = "versiones"; p.show(); }} />}<Pill text="Regresar" onClick={() => p.leave()} /></div></div>
       : <div class="controls" onClick={e => { if (e.target === e.currentTarget) p.tap(e); }} onDblClick={e => { if (e.target === e.currentTarget && !Host.touch) Screen.set(!Screen.on); }}><div class="head"><Round class="glass" icon="arrow_back" label="Regresar" onClick={() => p.leave()} /><div class="gap" />{p.engine.far && <Round class={"glass flota " + (p.engine.tv || p.panel === "tv" ? "on" : "")} icon={p.engine.far} label={p.engine.tv ? "Dejar de mandar a la TV" : "Mandar a la TV"} onClick={() => p.engine.far === "airplay" ? p.open("tv") : p.engine.send()} />}{p.engine.canFloat && <Round class={"glass flota " + (p.engine.floating ? "on" : "")} icon="picture_in_picture_alt" label={p.engine.floating ? "Quitar la ventana flotante" : "Ventana flotante"} onClick={() => p.engine.float()} />}{!p.engine.tv && <Round class="glass" icon={p.filled ? "fullscreen_exit" : "aspect_ratio"} label={p.filled ? "Ver completo" : "Llenar la pantalla, sin barras negras"} onClick={() => p.fill()} />}</div>
-        <div class="deck"><div class="names"><div>{r.episode && <h5>{r.title.name}, {Episode.code(r.episode)}</h5>}<h2>{r.episode ? r.episode.name : r.title.name}</h2></div></div><Timeline p={p} />
+        <div class="deck"><div class="names"><div>{r.episode && <h5>{r.title.name}, {Episode.code(r.episode)}</h5>}<h2>{r.episode ? r.episode.name : r.title.name}</h2></div></div><button type="button" class="stats-toggle" aria-pressed={!!p.hud} onClick={() => { p.hud = !p.hud; p.show(); }}>Stats</button><Timeline p={p} />
           <div class="keys"><Round icon={p.playing ? "pause" : "play_arrow"} size={34} label={p.playing ? "Pausar" : "Reproducir"} onClick={() => p.toggle()} /><Round icon="replay_10" size={27} label="Retroceder 10 segundos" onClick={() => p.hop(-10)} /><Round icon="forward_10" size={27} label="Adelantar 10 segundos" onClick={() => p.hop(10)} />{p.following && <Round icon="skip_next" size={29} label="Siguiente episodio" onClick={() => p.next()} />}
             <div class="sound"><Round icon={p.muted || p.vol === 0 ? "volume_off" : p.vol < 0.5 ? "volume_down" : "volume_up"} size={25} label={p.muted ? "Activar sonido" : "Silenciar"} onClick={() => p.mute()} /><input type="range" min="0" max="1.5" step="0.01" value={p.muted ? 0 : p.vol} aria-label="Volumen" style={{ "--v": (p.muted ? 0 : p.vol) / 1.5 * 100 + "%" }} onInput={e => p.volume(Number(e.currentTarget.value), true)} onChange={e => e.currentTarget.blur()} /></div>
             <span class="clock">{clock(p.drag ?? p.position)}{p.duration > 0 && <em> / {clock(p.duration)}</em>}</span><div class="gap" />
@@ -148,11 +150,31 @@ export function PlayerScreen({ request: r }) {
         {p.panel && <div class={"panel " + p.panel} onClick={stop} onDblClick={stop} onWheel={stop}><Panel p={p} /></div>}</div>}
   </div>;
 }
+function PlaybackHud({ p }) {
+  const d = p.engine.diagnostics || {}, ranges = p.engine.buffered || [];
+  const num = (n, unit, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) + " " + unit : "—";
+  const ahead = aheadSeconds(ranges, p.position);
+  return <aside class="playback-hud" aria-label="Playback diagnostics" onClick={e => e.stopPropagation()}>
+    <header><strong>Stats for Nerds</strong><button type="button" aria-label="Close diagnostics" onClick={() => { p.hud = false; p.show(); }}>×</button></header>
+    <dl>
+      <dt>{d.estimated ? "VLC cache estimate" : "Buffer ahead"}</dt><dd>{num(ahead, "s")}</dd>
+      <dt>Relay cache ahead</dt><dd>{num(d.relayMB, "MiB")}</dd>
+      <dt>Browser prefetch</dt><dd>{num(d.prefetchMB, "MiB")}</dd>
+      <dt>Download / stream</dt><dd>{num(d.throughput || null, "Mbps")} / {num(d.bitrate || null, "Mbps")}</dd>
+      <dt>Dropped frames</dt><dd>{num(d.dropped, "", 0)}</dd>
+      <dt>Audio engine</dt><dd>{d.engine || "—"}{d.wasm ? " · stereo FLAC WASM" : ""}</dd>
+      <dt>Codec / channels</dt><dd>{d.codec || "—"} / {d.channels || "—"}</dd>
+      <dt>Audio decode</dt><dd>{num(d.decodeMs, "ms")} · {num(d.frames, "frames", 0)}</dd>
+      <dt>Fetch + remux</dt><dd>{num(d.remuxMs, "ms")}</dd>
+      <dt>Stalls / quota</dt><dd>{d.stalls ?? "—"} / {d.quota ?? "—"}</dd>
+    </dl>
+  </aside>;
+}
 function Timeline({ p }) {
   const bar = useRef(null), at = p.drag ?? p.position, f = p.duration ? at / p.duration * 100 : 0, spot = e => { const b = bar.current.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)) * p.duration; }, look = p.drag ?? p.look;
   const watch = t => { p.look = t; if (p.vista) if (t === null) p.vista.rest(); else p.vista.ask(t); p.poke(); };
   return <div class={"scrub " + (p.drag !== null ? "held" : "")} ref={bar} role="slider" aria-label="Posición" aria-valuemin={0} aria-valuemax={Math.round(p.duration)} aria-valuenow={Math.round(at)} aria-valuetext={clock(at)} onPointerDown={e => { if (!p.duration || e.button) return; e.currentTarget.setPointerCapture(e.pointerId); p.drag = spot(e); watch(p.drag); }}
-    onPointerMove={e => { if (!p.duration) return; const t = spot(e); if (p.drag !== null) p.drag = t; watch(t); }} onPointerUp={() => { if (p.drag !== null) { const t = p.drag; p.drag = null; p.go(t); if (Host.touch) setTimeout(() => { if (!p.closed && p.drag === null) watch(null); }, 900); } }} onPointerCancel={() => { p.drag = null; p.look = null; p.show(); }} onPointerLeave={() => { if (p.drag === null) watch(null); }}><u /><u class="done" style={{ width: f + "%" }} />{p.look !== null && p.drag === null && p.duration > 0 && <s style={{ left: p.look / p.duration * 100 + "%" }} />}<b style={{ left: f + "%" }} />{look !== null && p.duration > 0 && <Preview p={p} at={look} />}</div>;
+    onPointerMove={e => { if (!p.duration) return; const t = spot(e); if (p.drag !== null) p.drag = t; watch(t); }} onPointerUp={() => { if (p.drag !== null) { const t = p.drag; p.drag = null; p.go(t); if (Host.touch) setTimeout(() => { if (!p.closed && p.drag === null) watch(null); }, 900); } }} onPointerCancel={() => { p.drag = null; p.look = null; p.show(); }} onPointerLeave={() => { if (p.drag === null) watch(null); }}><u />{(p.engine.buffered || []).map(([start, end], i) => p.duration > 0 && <u key={i} class="buffered" title={p.engine.diagnostics?.estimated ? "VLC cache estimate" : "Buffered media"} style={{ left: start / p.duration * 100 + "%", width: (end - start) / p.duration * 100 + "%" }} />)}<u class="done" style={{ width: f + "%" }} />{p.look !== null && p.drag === null && p.duration > 0 && <s style={{ left: p.look / p.duration * 100 + "%" }} />}<b style={{ left: f + "%" }} />{look !== null && p.duration > 0 && <Preview p={p} at={look} />}</div>;
 }
 /** El cuadrito con la imagen de ese minuto, encima de la línea. */
 function Preview({ p, at }) {

@@ -144,3 +144,11 @@ section { margin-top: 26px; } section > h2, .eps > h2 { padding: 0 var(--edge); 
 @media (max-width: 700px) { .lejos { top: calc(76px + var(--arriba, 0px)); max-width: calc(100% - 48px); } }
 .update-notice { position: fixed; bottom: 16px; right: 16px; z-index: 45; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; background: #242737; box-shadow: 0 6px 24px #0008; }
 .release-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow-y: auto; }
+.scrub .buffered { background: rgba(255,255,255,.57); }
+.deck { position: relative; }
+.deck .stats-toggle { position: absolute; right: 28px; top: 0; }
+.stats-toggle, .playback-hud button { color: white; background: rgba(30,33,42,.82); border: 1px solid rgba(255,255,255,.3); border-radius: 10px; padding: 5px 10px; cursor: pointer; }
+.playback-hud { position: absolute; z-index: 4; top: 64px; left: 18px; max-width: calc(100% - 36px); padding: 12px 15px; color: #fff; background: rgba(12,15,22,.88); border: 1px solid rgba(255,255,255,.22); border-radius: 10px; font: 12px/1.45 ui-monospace, Consolas, monospace; pointer-events: auto; }
+.playback-hud header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.playback-hud dl { display: grid; grid-template-columns: auto auto; gap: 3px 14px; margin: 8px 0 0; }
+.playback-hud dt { color: #c8cdd8; } .playback-hud dd { margin: 0; text-align: right; }

@@ -87,6 +87,11 @@ try {
   await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Ver en 1080p')).click()");
   try { await poll(() => evaluate("Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>0)")); }
   catch { throw new Error("Playback: " + await evaluate("JSON.stringify({text:document.body.innerText.slice(-1200),videos:Array.from(document.querySelectorAll('video')).map(v=>({src:v.currentSrc,error:v.error?.message,ready:v.readyState}))})")); }
+  await click("Stats");
+  await poll(() => evaluate("!!document.querySelector('.playback-hud')"));
+  await poll(() => evaluate("!!document.querySelector('.scrub .buffered')"));
+  await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'D',shiftKey:true,bubbles:true}))");
+  assert.equal(await evaluate("!!document.querySelector('.playback-hud')"), false);
   console.log("Direct Stremio login, profile, watched toggle and playback passed.");
 } finally {
   socket?.close(); edge?.kill(); preview.stdin.end();

@@ -19,14 +19,30 @@ class Video {
     public void Warm() => line.Add(() => { try { Start(); } catch (Exception e) { failed = true; Program.Note(e); } });
     void Start() {
         if (vlc != null) return; Core.Initialize(Path.Combine(Program.Here, "vlc"));
-        var o = new List<string> { "--no-video-title-show", "--no-osd", "--no-snapshot-preview", "--no-sub-autodetect-file", "--quiet", "--network-caching=3000", "--freetype-font=Segoe UI Semibold", "--freetype-outline-thickness=0", "--freetype-shadow-opacity=0", "--freetype-background-opacity=128", "--freetype-background-color=0" }; var extra = Environment.GetEnvironmentVariable("LUNETA_VLC"); if (!string.IsNullOrEmpty(extra)) o.AddRange(extra.Split(' '));
+        var o = new List<string> { "--no-video-title-show", "--no-osd", "--no-snapshot-preview", "--no-sub-autodetect-file", "--quiet", "--network-caching=15000", "--file-caching=5000", "--freetype-font=Segoe UI Semibold", "--freetype-outline-thickness=0", "--freetype-shadow-opacity=0", "--freetype-background-opacity=128", "--freetype-background-color=0" }; var extra = Environment.GetEnvironmentVariable("LUNETA_VLC"); if (!string.IsNullOrEmpty(extra)) o.AddRange(extra.Split(' '));
         vlc = new LibVLC(o.ToArray()); vlc.SetUserAgent("Luneta", "Luneta/0.9 (Windows)"); player = new MediaPlayer(vlc) { Hwnd = handle, EnableHardwareDecoding = true, EnableKeyInput = false, EnableMouseInput = false };
-        player.TimeChanged += (s, e) => { if (jump > 0) { if (e.Time > 0) { var j = jump; jump = 0; line.Add(() => { last = -1; player.Time = (long)(j * 1000); }); } return; } Live(); if (Math.Abs(e.Time - last) < 220) return; last = e.Time; Say(null, null, e.Time / 1000.0, null); };
+        player.TimeChanged += (s, e) => { if (jump > 0) { if (e.Time > 0) { var j = jump; jump = 0; line.Add(() => { last = -1; player.Time = (long)(j * 1000); }); } return; } Live(); if (Math.Abs(e.Time - last) < 220) return; last = e.Time; Say(null, null, e.Time / 1000.0, null); if (Environment.TickCount - statsAt > 2000) { statsAt = Environment.TickCount; line.Add(() => Stats(e.Time)); } };
         player.LengthChanged += (s, e) => Say(null, null, null, null, e.Length / 1000.0);
         player.Playing += (s, e) => { Say(null, null, null, true); Tracks(); Look(now); Listen(now); }; player.Paused += (s, e) => Say(null, null, null, false); player.Vout += (s, e) => { if (jump <= 0) Live(); Tracks(); line.Add(() => { if (media != null && e.Count > 0) Program.Note("Video " + Kind()); }); };
         player.ESAdded += (s, e) => Tracks(); player.ESDeleted += (s, e) => Tracks();
-        player.Buffering += (s, e) => { var w = e.Cache < 100; if (w == waiting) return; waiting = w; if (w) Say("espera", true, null, false); else line.Add(() => { if (!waiting) Say("espera", false, null, player.IsPlaying); }); };
+        player.Buffering += (s, e) => { var w = e.Cache < 100; if ((int)e.Cache / 5 != bufferStep) { bufferStep = (int)e.Cache / 5; Say("buffer", e.Cache, null, null); } if (w == waiting) return; waiting = w; if (w) { if (live) stalls++; Say("espera", true, null, false); } else line.Add(() => { if (!waiting) Say("espera", false, null, player.IsPlaying); }); };
         player.EndReached += (s, e) => Say("fin", null, null, false); player.EncounteredError += (s, e) => Say("error", "No se pudo abrir el video.", null, false);
+    }
+    int statsAt, bufferStep = -1, stalls, readBytes, demuxBytes;
+    long statsTime = -1, sampleTime;
+    void Stats(long time) {
+        if (media == null) return;
+        var s = media.Statistics; var now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+        double elapsed = now - sampleTime, mediaElapsed = time - statsTime;
+        uint readDelta = unchecked((uint)(s.ReadBytes - readBytes)), demuxDelta = unchecked((uint)(s.DemuxReadBytes - demuxBytes));
+        double throughput = sampleTime > 0 && elapsed > 0 && readDelta < 536870912 ? readDelta * 8.0 / elapsed / 1000 : 0;
+        double bitrate = statsTime >= 0 && mediaElapsed > 0 && mediaElapsed < 10000 && demuxDelta < 536870912 ? demuxDelta * 8.0 / mediaElapsed / 1000 : 0;
+        readBytes = s.ReadBytes; demuxBytes = s.DemuxReadBytes; sampleTime = now; statsTime = time;
+        string codec = null; int channels = 0;
+        foreach (var t in media.Tracks.Where(t => t.TrackType == TrackType.Audio && t.Id == player.AudioTrack)) {
+            codec = new string(BitConverter.GetBytes(t.Codec).Select(b => (char)b).ToArray()).Trim(); channels = (int)t.Data.Audio.Channels; break;
+        }
+        Say("stats", new { throughput, bitrate, dropped = s.LostPictures, stalls, codec, channels }, null, null);
     }
     string Kind() { var t = media.Tracks.FirstOrDefault(x => x.TrackType == TrackType.Video); return $"{new string(BitConverter.GetBytes(t.Codec).Select(b => (char)b).ToArray())} {t.Data.Video.Width}x{t.Data.Video.Height}" + (plain ? " sin la tarjeta" : "") + " audio " + string.Join(",", media.Tracks.Where(x => x.TrackType == TrackType.Audio).Select(x => new string(BitConverter.GetBytes(x.Codec).Select(b => (char)b).ToArray()) + x.Data.Audio.Channels)); }
     /// Si a los nueve segundos hay sonido pero no salió la imagen, se vuelve a abrir en el mismo minuto sin usar la tarjeta de video.
@@ -38,7 +54,7 @@ class Video {
     }), null, 8000, Timeout.Infinite); }
     string link; double letter; bool plain; Media looked, heard; double jump; // en HLS, VLC no hace caso de start-time: se brinca al arrancar
     void Open(double start) {
-        var old = media; known = ""; last = -1; media = new Media(vlc, new Uri(link)); media.AddOption(":http-reconnect"); if (plain) media.AddOption(":avcodec-hw=none"); jump = start > 1 && link.Contains(".m3u8") ? start : 0; if (start > 1 && jump == 0) media.AddOption(FormattableString.Invariant($":start-time={start:0.0}")); if (letter > 0) media.AddOption($":sub-text-scale={(int)(letter / 26 * 100)}");
+        var old = media; known = ""; last = -1; statsAt = 0; statsTime = -1; sampleTime = 0; bufferStep = -1; stalls = 0; media = new Media(vlc, new Uri(link)); media.AddOption(":http-reconnect"); if (plain) media.AddOption(":avcodec-hw=none"); jump = start > 1 && link.Contains(".m3u8") ? start : 0; if (start > 1 && jump == 0) media.AddOption(FormattableString.Invariant($":start-time={start:0.0}")); if (letter > 0) media.AddOption($":sub-text-scale={(int)(letter / 26 * 100)}");
         player.EnableHardwareDecoding = !plain; if (!player.Play(media)) Say("error", "No se pudo abrir el video.", null, false); old?.Dispose();
     }
     void Live() { if (live) return; live = true; Say("listo", null, null, null); }

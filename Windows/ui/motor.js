@@ -1,18 +1,22 @@
 // Quien reproduce. En Windows es VLC, dentro del programa y detrás de esta página; en un navegador normal, para las pruebas, un <video>.
 import { Host } from "./puente.js";
+import { bufferRanges } from "../../WebCore/src/playback-buffer.js";
 let count = 0;
 class Vlc {
   constructor(on) {
     this.on = on; this.n = ++count; this.t = 0; this.d = 0; this.at = performance.now(); this.moving = false;
-    this.off = Host.on("video", o => { if (o.n !== this.n) return; if (o.d > 0) this.d = o.d; if (o.t !== undefined) { this.t = o.t; this.at = performance.now(); } if (o.moving !== undefined) { this.t = this.time; this.at = performance.now(); this.moving = o.moving; } const f = on[o.tipo]; if (f) f(o.valor, o.detalle); });
+    this.off = Host.on("video", o => { if (o.n !== this.n) return; if (o.d > 0) this.d = o.d; if (o.t !== undefined) { this.t = o.t; this.at = performance.now(); } if (o.moving !== undefined) { this.t = this.time; this.at = performance.now(); this.moving = o.moving; } if (o.tipo === "buffer") this.cache = o.valor; if (o.tipo === "stats") this.stats = o.valor; const f = on[o.tipo]; if (f) f(o.valor, o.detalle); });
   }
   tell(orden, o) { Host.tell("video", { orden, n: this.n, ...o }); }
-  open(url, start, size) { this.t = start; this.d = 0; this.moving = false; this.tell("abrir", { url, start, size }); }
+  open(url, start, size) { this.t = start; this.d = 0; this.moving = false; this.cache = null; this.stats = {}; this.network = /^https?:/i.test(url); this.tell("abrir", { url, start, size }); }
   /** VLC avisa cada cuarto de segundo; entre aviso y aviso se calcula, para que los subtítulos entren a tiempo. */
   get time() { return this.moving ? this.t + Math.min(1, (performance.now() - this.at) / 1000) * (this.rate || 1) : this.t; }
   get duration() { return this.d; }
+  // VLC reports cache-fill percentage, not buffered TimeRanges.
+  get buffered() { const end = Math.min(this.d, this.time + (this.cache || 0) / 100 * (this.network ? 15 : 5)); return end > this.time ? [[this.time, end]] : []; }
+  get diagnostics() { return { engine: "libVLC", ...this.stats, estimated: true }; }
   play(v) { this.tell(v ? "seguir" : "pausa"); }
-  seek(t) { this.t = t; this.at = performance.now(); this.tell("ir", { t }); }
+  seek(t) { this.t = t; this.at = performance.now(); this.cache = null; this.tell("ir", { t }); }
   volume(v) { this.tell("volumen", { v }); }
   speed(v) { this.t = this.time; this.at = performance.now(); this.rate = v; this.tell("velocidad", { v }); }
   audio(id) { this.tell("audio", { id }); }
@@ -24,10 +28,13 @@ class Vlc {
 class Web {
   constructor(on) {
     const v = this.v = document.createElement("video"); v.className = "sample"; document.body.prepend(v); this.on = on; let live = false;
+    for (const k of ["progress", "timeupdate", "seeking", "seeked"]) v.addEventListener(k, () => on.buffer?.());
     v.onplaying = () => { if (!live) { live = true; on.listo(); on.pistas(window.PISTAS || [{ id: 1, type: "AUDIO", name: "", code: "" }]); } on.espera(false); }; v.onwaiting = v.onseeking = () => on.espera(true); v.onseeked = v.oncanplay = () => on.espera(false); v.onended = () => on.fin(); v.onerror = () => on.error("No se pudo abrir el video.");
   }
   open(url, start) { this.v.src = url; this.v.currentTime = start; this.v.play().catch(() => {}); }
   get time() { return this.v.currentTime; } get duration() { return isFinite(this.v.duration) ? this.v.duration : 0; }
+  get buffered() { return bufferRanges(this.v.buffered, this.duration); }
+  get diagnostics() { return { engine: "Direct Video", dropped: this.v.getVideoPlaybackQuality?.().droppedVideoFrames }; }
   play(v) { if (v) this.v.play(); else this.v.pause(); } seek(t) { this.v.currentTime = t; } volume(v) { this.v.volume = Math.min(1, v); } speed(v) { this.v.playbackRate = v; }
   audio() {} delay() {} text() {} fill(v) { this.v.style.objectFit = v ? "cover" : "contain"; } close() { this.v.remove(); }
 }
