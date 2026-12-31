@@ -6,7 +6,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$out = if ($OutputPath) { [System.IO.Path]::GetFullPath($OutputPath) } else { Join-Path $PSScriptRoot "salida\preview" }
+$out = if (!$OutputPath) { Join-Path $PSScriptRoot "salida\preview" }
+    elseif ([System.IO.Path]::IsPathRooted($OutputPath)) { [System.IO.Path]::GetFullPath($OutputPath) }
+    else { [System.IO.Path]::GetFullPath((Join-Path $PWD.ProviderPath $OutputPath)) }
 $vlcOut = Join-Path $out "vlc"
 foreach ($name in @("libvlc.dll", "libvlccore.dll", "plugins")) {
     if (-not (Test-Path -LiteralPath (Join-Path $VlcPath $name))) {
