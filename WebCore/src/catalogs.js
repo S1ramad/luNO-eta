@@ -5,6 +5,51 @@ const PLATFORMS = [
   ["Prime Video", "prime"], ["Paramount+", "paramount"], ["ViX", "vix"],
   ["Crunchyroll", "crunchyroll"], ["Apple TV+", "apple"]
 ];
+const aliases = {
+  netflix: ["netflix", "nf", "nfx"], disney: ["disney", "disneyplus", "dis", "dnp"],
+  hbo: ["hbo max", "hbo", "max", "hbm"], prime: ["prime video", "amazon prime", "amazon", "prime", "amz", "amp"],
+  paramount: ["paramount plus", "paramount", "par", "pmp"], vix: ["vix"],
+  crunchyroll: ["crunchyroll", "cr"], apple: ["apple tv plus", "apple tv", "atv", "atp"]
+};
+const normalized = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/\+/g, " plus ").replace(/[^a-z0-9]+/g, " ").trim();
+export function catalogPlatform(c) {
+  const name = " " + normalized(c.name) + " ", id = String(c.id || "").toLowerCase().split(/[._-]/);
+  for (const [code, words] of Object.entries(aliases)) {
+    if (words.some(w => name.includes(" " + normalized(w) + " ") && (normalized(w).length > 3 || ["max", "hbo", "vix"].includes(w)))) return code;
+  }
+  const token = id[0] === "mix" ? id[1] : id[0];
+  return Object.entries(aliases).find(([, words]) => words.includes(token))?.[0] || null;
+}
+export function catalogShelfKind(c) {
+  const s = normalized(c.name) + " " + normalized(c.id);
+  if (/\b(nuevo|nueva|nuevos|nuevas|new|recent|latest|year)\b/.test(s)) return "new";
+  if (/\b(critica|criticas|critic|critics|acclaimed|rating)\b/.test(s)) return "crit";
+  if (/\b(popular|populares|top|trending)\b/.test(s)) return "popular";
+  return "other";
+}
+function catalogTitles(raw, type, Title) {
+  return (raw.metas || []).map(m => {
+    const declared = normalized(m.type || type);
+    const kind = /series|serie|show|tv/.test(declared) || Array.isArray(m.videos) && m.videos.length ? "series" :
+      /movie|film|pelicula/.test(declared) ? "movie" : null;
+    // Mixed catalogs often omit the media type on individual items.
+    return Title.of({ ...m, type: kind || "movie" });
+  }).filter(Boolean);
+}
+function catalogExtras(c, skip) {
+  const parts = [];
+  for (const e of c.extra || []) {
+    if (e.name === "language" || e.name === "lang") {
+      const lang = catalogLanguage([e]); if (lang) parts.push(lang.slice(1));
+    } else if (e.name === "skip" && skip) parts.push("skip=" + skip);
+    else if (e.isRequired && !["search", "skip"].includes(e.name)) {
+      const options = e.options || [], value = options.find(x => /^(todo|all|todos)$/i.test(x)) || options[0];
+      if (value != null) parts.push(encodeURIComponent(e.name) + "=" + encodeURIComponent(value));
+    }
+  }
+  return parts.length ? "/" + parts.join("&") : "";
+}
 const genres = { accion: "Action", comedia: "Comedy", drama: "Drama", terror: "Horror",
   scifi: "Sci-Fi", romance: "Romance", suspenso: "Thriller", animacion: "Animation",
   fantasia: "Fantasy", crimen: "Crime", aventura: "Adventure", familia: "Family",
@@ -35,16 +80,17 @@ export function addonURLs(descriptors) {
 /** Adapt standard Stremio catalogs to the existing home and platform screens. */
 export function catalogProvider(Addon, Title, Version, zip, lun) {
   return new class extends Addon {
-    constructor() { super("https://v3-cinemeta.strem.io"); this.urls = []; this.providers = []; this.loading = null; }
+    constructor() { super("https://v3-cinemeta.strem.io"); this.urls = []; this.providers = []; this.loading = null; this.revision = 0; }
     configure(urls = [], custom = null) {
       const next = [...new Set([custom, ...urls, CINEMETA].map(manifestURL).filter(Boolean))];
       if (JSON.stringify(next) === JSON.stringify(this.urls)) return false;
-      this.urls = next; this.providers = []; this.loading = null; return true;
+      this.urls = next; this.providers = []; this.loading = null; this.revision++; return true;
     }
+    refreshProviders() { this.providers = []; this.loading = null; this.revision++; }
     async providersReady() {
       if (!this.urls.length) this.configure();
       if (!this.loading) {
-        const urls = this.urls;
+        const urls = this.urls, revision = this.revision;
         this.loading = Promise.all(urls.map(async url => {
           const u = new URL(url), base = u.origin + u.pathname.slice(0, -"/manifest.json".length);
           const a = new Addon(base);
@@ -52,9 +98,22 @@ export function catalogProvider(Addon, Title, Version, zip, lun) {
             const target = new URL(a.base + path); target.search = u.search;
             const { Net } = await import("./nucleo.js"); return a.read(await Net.send(target.href));
           };
+          const direct = a.get.bind(a);
+          if (globalThis.LUNETA_PREVIEW?.enabled && u.protocol === "https:") a.get = async path => {
+            if (!path.startsWith("/manifest.json") && !path.startsWith("/catalog/")) return direct(path);
+            const target = new URL(a.base + path); target.search = u.search;
+            try {
+              const r = await fetch("/__catalog", { method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ url: target.href }), signal: AbortSignal.timeout(45000) });
+              if (!r.ok) throw new Error("Catalog relay unavailable");
+              return await r.json();
+            } catch { return direct(path); }
+          };
           try { const manifest = await a.get("/manifest.json"); return { a, manifest }; }
-          catch { return null; }
-        })).then(p => { const valid = p.filter(Boolean); if (this.urls === urls) this.providers = valid; return valid; });
+          catch { return { unavailable: true }; }
+        })).then(p => { const valid = p.filter(x => !x.unavailable); if (this.urls === urls && this.revision === revision) {
+          this.providers = valid; this.failedProviders = p.length - valid.length;
+        } return valid; });
       }
       return this.loading;
     }
@@ -63,18 +122,26 @@ export function catalogProvider(Addon, Title, Version, zip, lun) {
       if (!providers.length) { this.loading = null; throw new Error("No hay catálogos disponibles."); }
       const catalogs = [];
       providers.forEach(({ manifest: m }, i) => (m.catalogs || []).forEach((c, j) => {
-        if (["movie", "series"].includes(c.type) && !(c.extra || []).some(e => e.isRequired))
+        if (typeof c.type === "string" && typeof c.id === "string" && !(c.extra || []).some(e => e.isRequired && e.name === "search"))
           catalogs.push({ ...c, id: "provider." + i + "." + j, provider: i, original: c.id,
-            name: c.name || c.id, sourceName: m.name });
+            name: c.name || c.id, sourceName: m.name, platform: catalogPlatform(c), shelfKind: catalogShelfKind(c) });
       }));
       const shelves = [[ "Lo Más Nuevo", null ], ...PLATFORMS].map(([name, code]) => {
-        const matches = catalogs.filter(c => code && (c.name + " " + c.sourceName).toLowerCase().includes(code));
-        const lists = matches.length ? matches.map(c => [c.name, c]) :
-          [["Películas", lun("movie", code ? "top" : "nuevo")],
-           ["Series", lun("series", code ? "top" : "nuevo")]];
-        return { name, code: null, isNewest: !code, available: !code || !!matches.length, lists };
+        const matches = catalogs.filter(c => code && c.platform === code);
+        const rank = { popular: 0, new: 1, crit: 2, other: 3 };
+        matches.sort((a, b) => rank[a.shelfKind] - rank[b.shelfKind]);
+        const lists = code ? matches.map(c => [c.name, c]) :
+          [["Películas", lun("movie", "nuevo")], ["Series", lun("series", "nuevo")]];
+        return { name, code, providerView: true, isNewest: !code, available: !code || !!matches.length, lists };
       });
       return { name: providers[0].manifest.name || "Stremio", catalogs, shelves,
+        catalogDiagnostics: { failed: this.failedProviders || 0, addons: providers.map(({ manifest: m }, i) => ({
+          name: m.name || "Addon " + (i + 1), types: [...new Set(catalogs.filter(c => c.provider === i).map(c => c.type))],
+          platforms: [...new Set(catalogs.filter(c => c.provider === i && c.platform).map(c => PLATFORMS.find(p => p[1] === c.platform)?.[0]))],
+          shelves: catalogs.filter(c => c.provider === i && c.platform).map(c => ({
+            name: c.name, type: c.type, platform: PLATFORMS.find(p => p[1] === c.platform)?.[0], kind: c.shelfKind
+          }))
+        })) },
         hasStreams: providers.some(p => this.resource(p.manifest, "stream")) };
     }
     resource(m, name, kind = null, id = null) {
@@ -90,13 +157,13 @@ export function catalogProvider(Addon, Title, Version, zip, lun) {
       const p = await this.providersReady();
       if (c.provider !== undefined) {
         const a = p[c.provider]?.a; if (!a) return [];
-        const extra = catalogLanguage(c.extra);
-        if (!extra) return a.titles({ type: c.type, id: c.original }, skip);
-        const raw = await a.get("/catalog/" + encodeURIComponent(c.type) + "/" + encodeURIComponent(c.original) + extra + (skip ? "&skip=" + skip : "") + ".json");
-        return (raw.metas || []).map(Title.of).filter(Boolean);
+        const extra = catalogExtras(c, skip);
+        const raw = await a.get("/catalog/" + encodeURIComponent(c.type) + "/" + encodeURIComponent(c.original) + extra + ".json");
+        return catalogTitles(raw, c.type, Title);
       }
       if (!c.id.startsWith("lun.")) return [];
       const [, k, what, genre, platform] = c.id.split("."), type = k === "m" ? "movie" : "series";
+      if (platform) return [];
       const all = await Promise.all(p.map(async ({ a, manifest: m }) => {
         const choices = (m.catalogs || []).filter(x => x.type === type && !(x.extra || []).some(e => e.isRequired && e.name !== "genre"));
         const preferred = choices.find(x => platform && (x.name + " " + m.name).toLowerCase().includes(platform)) ||

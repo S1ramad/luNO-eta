@@ -69,6 +69,27 @@ function homeRows(mine, used) {
 }
 /** Igual que Inicio, pero solo con lo de aquí. */
 export function Platform({ shelf: s }) {
+  s = app.manifest?.shelves.find(x => x.name === s.name) || s;
+  return s.providerView && !s.isNewest ? <ProviderPlatform shelf={s} /> : <LegacyPlatform shelf={s} />;
+}
+function ProviderPlatform({ shelf: s }) {
+  const [heroes, setHeroes] = useState([]), [problem, setProblem] = useState(null), [round, again] = useState(0);
+  const signature = s.lists.map(([, c]) => c.id + ":" + c.original + ":" + c.type).join("|");
+  useWork(async on => {
+    setHeroes([]); setProblem(null);
+    if (!s.lists.length) return;
+    for (const [, c] of s.lists) {
+      try { const titles = await app.titles(c); if (!on()) return; if (titles.length) { setHeroes(titles.slice(0, 10)); return; } }
+      catch (e) { if (on()) setProblem(e.message); }
+    }
+  }, [round, signature]);
+  return <>{heroes.length ? <Hero titles={heroes} name={s.name} /> : <h1 class="page">{s.name}</h1>}
+    {!s.available && <p class="note">No se encontró un catálogo para esta plataforma en tus addons. Revisa los addons en Ajustes.</p>}
+    {problem && <Problem text={problem} retry={() => again(round + 1)} />}
+    {s.lists.map(([name, c]) => <CatalogRow key={c.id} name={name} c={c} />)}
+  </>;
+}
+function LegacyPlatform({ shelf: s }) {
   const [heroes, setHeroes] = useKept("heroes", []), [pool, setPool] = useKept("todo", []), [mine, setMine] = useKept("mio", NOTHING), [problem, setProblem] = useState(null), [round, again] = useState(0), code = s.isNewest ? null : s.code, used = useMemo(() => new Used(), []); useEffect(() => { app.learnPlatforms(); }, []);
   useWork(async on => { if (pool.length) return; setProblem(null); try { const last = s.lists[s.lists.length - 1][1], l = await app.titles(last); if (!on()) return; setHeroes(l.slice(0, 10));
       const more = []; if (!code) for (const n of [40, 80]) try { more.push(...await app.addon.titles(last, n)); } catch (e) { /* con lo que haya */ }

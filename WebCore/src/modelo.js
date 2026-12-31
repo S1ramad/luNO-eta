@@ -46,7 +46,7 @@ export class AppModel {
   get cloudConfigured() { return cloudConfigured; }
   configureCatalogs() {
     if (!Standard.configure || !Standard.configure(this.imported || [], this.customCatalog || Secret.get("addon") || Secret.get("compartido"))) return;
-    this.lists = {}; this.platformRows = {}; this.lastTaste = null;
+    this.lists = {}; this.platformRows = {}; this.covers = {}; this.lastTaste = null;
     if (this.addon === Standard) { this.put({ manifest: null, manifestError: null, forYou: NOTHING, forYouReady: false }); this.loadManifest(); }
   }
   async setCatalog(value) {
@@ -95,6 +95,9 @@ export class AppModel {
   }
   async loadManifest(force = false) {
     if (this.manifest && !force) return; const a = this.addon, ticket = this.manifestTicket = (this.manifestTicket || 0) + 1; this.put({ manifestError: null });
+    if (force && a === Standard && Standard.refreshProviders) {
+      Standard.refreshProviders(); this.lists = {}; this.covers = {};
+    }
     try { const m = await a.manifest(); if (a === this.addon && ticket === this.manifestTicket) this.put({ manifest: m }); } catch (e) { if (a === this.addon && ticket === this.manifestTicket) this.put({ manifestError: e.message }); }
   }
   async loadShared() {

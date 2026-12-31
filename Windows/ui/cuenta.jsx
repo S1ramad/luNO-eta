@@ -87,7 +87,11 @@ export function Settings({ nav, close, scan }) {
       audio: t(({original:"Original", en:"Inglés", "es-419":"Español (Latinoamérica)", "es-ES":"Español (España)"})[app.trackPrefs.audioPref]),
       subtitles: t(({off:"Apagados", auto:"Solo si el audio no está en mi idioma", en:"Inglés", "es-419":"Español (Latinoamérica)", "es-ES":"Español (España)"})[app.trackPrefs.subtitlePref])
     })}</p>
-    <h4>Addon</h4><div class="group">{line("Nombre", m ? m.name : app.manifestError ? "Sin conexión" : "Cargando…")}{line("Reproduce", m ? m.hasStreams ? "Sí" : "No, solo catálogos" : "")}{app.direct && line("Addons de Stremio", app.imported.length)}</div><LinkForm button="Usar este link" done={close} />
+    <h4>Addon</h4>{m?.catalogDiagnostics && <details class="note"><summary>Diagnóstico de catálogos</summary>
+      {m.catalogDiagnostics.addons.map((a, i) => <div key={i}><p><b>{a.name}</b> · {a.types.join(", ") || "—"} · {a.platforms.join(", ") || "—"}</p>
+        {a.shelves.map((s, j) => <p key={j}>{s.platform} · {s.name} ({s.type})</p>)}</div>)}
+      {!!m.catalogDiagnostics.failed && <p>Sin conexión al addon: {m.catalogDiagnostics.failed}</p>}
+    </details>}<div class="group">{line("Nombre", m ? m.name : app.manifestError ? "Sin conexión" : "Cargando…")}{line("Reproduce", m ? m.hasStreams ? "Sí" : "No, solo catálogos" : "")}{app.direct && line("Addons de Stremio", app.imported.length)}</div><LinkForm button="Usar este link" done={close} />
     <p class="note">{app.direct ? "Los addons de Stremio se importan automáticamente. Puedes añadir un catálogo opcional. El link se guarda en este dispositivo." : app.source === "own" ? (app.email !== null ? "Tu link se guarda en tu cuenta y llega solo a tus otros aparatos." : "Tu link se guarda en " + HERE + ".") + " No se lo compartas a nadie: trae tu acceso para reproducir." : app.source === "shared" ? "Tu cuenta ya trae un link compartido para reproducir. Si tienes el tuyo, pégalo aquí." : "luNO-eta ya trae los catálogos. Para reproducir, pega tu link personal."}</p>
     {app.stremioState?.addonsError && <p class="note bad">{app.stremioState.addonsError}</p>}
     {app.direct && app.customCatalog && <div class="group">{line("Quitar catálogo adicional", "", () => app.setCatalog(null))}</div>}

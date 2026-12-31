@@ -377,6 +377,13 @@ Object.assign(en, {
   "Falló el enlace con el relay local. Se intentará el flujo original.": "Local relay registration failed. Trying the original stream.",
   "FLAC estéreo WASM": "stereo FLAC WASM"
 });
+Object.assign(en, {
+  "Plataformas": "Platforms",
+  "Precarga local (estimada)": "Local read-ahead (estimated)",
+  "Diagnóstico de catálogos": "Catalog diagnostics",
+  "Sin conexión al addon": "Addon unavailable",
+  "No se encontró un catálogo para esta plataforma en tus addons. Revisa los addons en Ajustes.": "No installed addon provides a catalog for this platform. Check your addons in Settings."
+});
 export const es = Object.fromEntries(Object.keys(en).map(key => [key, key]));
 export const dictionaries = { es, en };
 let language = "es";

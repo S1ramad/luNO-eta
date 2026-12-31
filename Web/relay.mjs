@@ -26,7 +26,7 @@ export async function publicTarget(value, resolveHost = lookup) {
   return { url, address: addresses[0].address };
 }
 
-function upstream(target, method, range, signal) {
+export function upstream(target, method, range, signal) {
   return new Promise((resolve, reject) => {
     const { url, address } = target;
     const req = https.request(url, {
@@ -42,10 +42,10 @@ function upstream(target, method, range, signal) {
 
 const cacheMiB = (name, fallback) => {
   const n = Number(process.env[name]);
-  return (Number.isFinite(n) && n > 0 ? Math.max(16, Math.min(256, n)) : fallback) * 1024 * 1024;
+  return (Number.isFinite(n) && n > 0 ? Math.max(16, Math.min(384, n)) : fallback) * 1024 * 1024;
 };
 export function createRelay({ validate = publicTarget, request = upstream, cache = new RangeCache({
-  max: cacheMiB("LUNETA_RELAY_CACHE_MB", 160), ahead: cacheMiB("LUNETA_RELAY_AHEAD_MB", 128)
+  max: cacheMiB("LUNETA_RELAY_CACHE_MB", 384), ahead: cacheMiB("LUNETA_RELAY_AHEAD_MB", 352)
 }) } = {}) {
   const entries = new Map();
   let activeRanges = 0;
@@ -158,8 +158,10 @@ export function createRelay({ validate = publicTarget, request = upstream, cache
     if (!entry || Date.now() - entry.at > ttl) { fail(res, 404); return; }
     if (!["GET", "HEAD"].includes(req.method)) { fail(res, 405); return; }
     if (url.pathname.endsWith("/stats")) {
+      const bitrate = Number(url.searchParams.get("bitrate"));
+      if (bitrate > 0) cache.setBitrate(entry.session, bitrate);
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ aheadBytes: cache.aheadBytes(entry.session), throughputMbps: entry.session.throughputMbps })); return;
+      res.end(JSON.stringify({ aheadBytes: cache.aheadBytes(entry.session), targetBytes: entry.session.target, throughputMbps: entry.session.throughputMbps })); return;
     }
     const range = req.headers.range;
     if (range && !/^bytes=\d+-\d*$/.test(range)) { fail(res, 416); return; }
