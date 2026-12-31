@@ -124,7 +124,10 @@ export class StremioSync {
     if (!r.items || !r.titles || !Array.isArray(r.pending)) throw new Error("La caché de Stremio no es válida.");
     return r;
   }
-  write(p, r) { this.storage.setItem(this.key(p), JSON.stringify(r)); }
+  write(p, r) {
+    try { this.storage.setItem(this.key(p), JSON.stringify(r)); }
+    catch { throw new Error("No se pudo guardar la biblioteca local. Revisa el espacio disponible."); }
+  }
   view() {
     if (!this.profile || !this.session) return null;
     const r = this.read(this.profile), projected = copy(r.items);
@@ -187,7 +190,9 @@ export class StremioSync {
     if (!this.profile || !this.session) return;
     const r = this.read(this.profile), old = r.titles[title.id];
     if (JSON.stringify(old) === JSON.stringify(title)) return;
-    r.titles[title.id] = copy(title); this.write(this.profile, r); this.notify();
+    r.titles[title.id] = copy(title);
+    try { this.write(this.profile, r); } catch (e) { this.error = e.message; }
+    this.notify();
   }
   enqueue(op) {
     const p = this.profile; if (!p || !this.session) return false;
@@ -200,7 +205,9 @@ export class StremioSync {
       next.delta += last.delta || 0;
       r.pending.pop();
     }
-    r.pending.push(next); this.write(p, r); this.notify(); this.sync(); return true;
+    r.pending.push(next);
+    try { this.write(p, r); } catch (e) { this.error = e.message; this.notify(); return false; }
+    this.notify(); this.sync(); return true;
   }
   mark(title, videoID, watched) {
     if (!this.profile || !this.session) return false;

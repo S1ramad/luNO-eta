@@ -93,6 +93,18 @@ test("offline queue survives restart, rebases on remote changes and isolates pro
   assert.deepEqual(await api.datastoreGet(b.authKey, [], true), []);
 });
 
+test("storage failures are surfaced without claiming a checkpoint was saved", async () => {
+  await control("reset");
+  const s = await api.login("test@stremio.local", "test-password"), credentials = vault(), storage = memory();
+  await credentials.set("one", { authKey: s.authKey, email: s.user.email, userId: s.user._id });
+  const sync = new StremioSync({ api, credentials, storage, locks: null });
+  await sync.activate("one"); await settle(sync);
+  storage.setItem = () => { throw new Error("quota"); };
+  assert.equal(sync.enqueue(progress()), false);
+  assert.match(sync.view().error, /guardar la biblioteca local/);
+  assert.equal(sync.view().pending, 0);
+});
+
 test("clock excludes seeks, buffering and pauses", () => {
   const c = new PlaybackClock();
   c.sample(0, true, 0); c.sample(1, true, 1000); c.sample(100, true, 1200);
