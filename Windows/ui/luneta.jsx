@@ -4,6 +4,7 @@ import { Avatar, Field, Icon, PageContext, Pill, Problem, Round, ShelfMark, Spin
 import { Actor, AllGenres, AllOf, Catalogs, Detail, History, Home, MyList, OneGenre, Platform, Search, Tastes } from "./paginas.jsx";
 import { Profiles, Settings, LinkForm } from "./cuenta.jsx";
 import { Entry } from "./entrada.jsx";
+import { UpdateNotice } from "./actualizaciones.jsx";
 import { Modal } from "./kit.jsx";
 import { PlayerScreen } from "./reproductor.jsx";
 import { Host } from "./puente.js";
@@ -55,7 +56,7 @@ let nav = null, owner = null;
 function Root() {
   const [, tick] = useState(0); useEffect(() => app.watch(() => tick(n => n + 1)), []); const s = app.stage, who = s + (app.profile ? app.profile.id : "") + app.day; if (owner !== who) { owner = who; nav = new Nav(); } const r = app.playing;
   useLayoutEffect(() => { document.documentElement.classList.toggle("watching", !!r); }, [!!r]);
-  return s === "entrar" ? <Entry /> : s === "perfiles" ? <Profiles /> : <><Shell key={who} nav={nav} hidden={!!r} />{r && <PlayerScreen key={r.videoID + r.version.url} request={r} />}</>;
+  return <>{s === "entrar" ? <Entry /> : s === "perfiles" ? <Profiles /> : <><Shell key={who} nav={nav} hidden={!!r} />{r && <PlayerScreen key={r.videoID + r.version.url} request={r} />}</>}<UpdateNotice /></>;
 }
 
 render(<Root />, document.getElementById("luneta")); app.sync(); Host.tell("lista");
