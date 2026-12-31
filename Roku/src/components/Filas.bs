@@ -5,9 +5,23 @@ end sub
 sub empieza()
     m.c = m.top.config : k = m.c.clase : m.portada = k = "inicio" or k = "plataforma" : m.tope = 96
     hazFilas(m.portada ? 849 : k = "genero" ? 351 : 459)
+    manifest = m.global.cuenta.manifiesto
+    if k = "inicio" and manifest <> invalid and manifest.catalogos = true then
+        armaPortada() : m.cuenta = m.global.cuenta
+        m.cuenta.observeFieldScoped("vista", "cambioVista")
+        for each row in manifest.home
+            m.defs.push({ nombre: row.nombre, lista: row.id, clase: row.clase, base: row.base, extra: row.extra })
+        end for
+        numera(10) : avanza() : cambioVista()
+        if manifest.home.count() > 0 then
+            row = manifest.home[0]
+            pedir({ f: "portada", id: row.id, clase: row.clase, base: row.base, extra: row.extra }, "llegaPortada")
+        end if
+        return
+    end if
     if m.portada then
         armaPortada()
-        if k = "plataforma" then pedir({ f: "portada", id: k = "plataforma" ? m.c.estante.listas[m.c.estante.listas.count() - 1].id : invalid, clase: k = "plataforma" ? m.c.estante.listas[m.c.estante.listas.count() - 1].clase : "Todo" }, "llegaPortada")
+        if k = "plataforma" and m.c.estante.catalogos <> true then pedir({ f: "portada", id: m.c.estante.listas[m.c.estante.listas.count() - 1].id, clase: m.c.estante.listas[m.c.estante.listas.count() - 1].clase }, "llegaPortada")
         m.cuenta = m.global.cuenta : m.cuenta.observeFieldScoped("vista", "cambioVista") : m.cuenta.observeFieldScoped("paraTi", "cambioParaTi") : cambioVista()
     end if
     if k = "inicio" then
@@ -16,6 +30,12 @@ sub empieza()
         if p <> invalid then cambioParaTi() else m.tarde.control = "start"
     else if k = "plataforma" then
         e = m.c.estante
+        if e.catalogos = true then
+            for each l in e.listas : m.defs.push({ nombre: l.nombre, lista: l.id, clase: l.clase, base: l.base, extra: l.extra }) : end for
+            if e.listas.count() = 0 then letrero(m.cabeza, "No hay un catálogo para esta plataforma. Revisa tus addons.", 112, 430, 36, "medium", SUAVE(), 1450, 2)
+            numera(10) : avanza()
+            return
+        end if
         if e.codigo <> "" then
             for each t in [["movie", "Top 10 películas en "], ["series", "Top 10 series en "]] : m.defs.push({ nombre: t[1] + e.nombre + " hoy", lista: lista(t[0], "en", e.codigo), top: true }) : end for
         end if
@@ -76,7 +96,7 @@ sub avanza()
     end while
 end sub
 sub pideFila(d as object)
-    pedir({ f: "lista", id: d.lista, clase: d.clase, top: d.top = true, nombre: d.nombre, def: d, fuera: d.unica = true ? m.salieron : invalid }, "llegaLista")
+    pedir({ f: "lista", id: d.lista, clase: d.clase, base: d.base, extra: d.extra, top: d.top = true, nombre: d.nombre, def: d, fuera: d.unica = true ? m.salieron : invalid }, "llegaLista")
 end sub
 sub llegaMezcla(e as object)
     t = pedidoDe(e)

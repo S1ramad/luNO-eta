@@ -1,0 +1,60 @@
+sub init()
+    m.top.focusable = true : m.cuenta = m.global.cuenta
+    imagen(m.top, "pkg:/imagenes/entrada.png", 0, 0, 1920, 1080)
+    imagen(m.top, "pkg:/imagenes/luna.png", 200, 170, 128, 128)
+    letrero(m.top, "Entra con Stremio", 200, 340, 66, "bold")
+    letrero(m.top, "Escanea el código con tu teléfono y aprueba el acceso.", 200, 450, 32, "regular", SUAVE(), 850, 3)
+    m.aviso = letrero(m.top, "", 200, 580, 28, "medium", "0xFF8F88FF", 850, 2)
+    m.pil = pildoras(m.top, 200, 740)
+    caja(m.top, "r48", 1180, 170, 580, 580, "0xFFFFFFFF")
+    m.codigo = m.top.createChild("Group") : m.codigo.translation = [1226, 216]
+    m.estado = letrero(m.top, "", 1180, 770, 28, "medium", SUAVE(), 580) : m.estado.horizAlign = "center"
+    m.texto = letrero(m.top, "link.stremio.com", 1180, 820, 30, "bold", "0xFFFFFFFF", 580) : m.texto.horizAlign = "center"
+    m.timer = m.top.createChild("Timer") : m.timer.setFields({ duration: 1, repeat: true }) : m.timer.observeField("fire", "tic") : m.timer.control = "start"
+    m.clock = CreateObject("roTimespan") : m.cuenta.observeFieldScoped("vista", "cambio")
+end sub
+sub empieza()
+    ordenar_({ f: "qr" }) : cambio()
+end sub
+sub cambio()
+    v = m.cuenta.vista
+    if v = invalid then return
+    m.aviso.text = lunTranslate(tx(v.falla))
+    l = [{ id: "otra", texto: "Generar otro código" }, { id: "correo", texto: "Entrar con correo" }]
+    if v.legacy = true then l.push({ id: "legacy", texto: "Cuenta luNO-eta" })
+    ponPildoras(m.pil, l) : pintaPildoras(m.pil, true)
+    if v.qr = m.antes then return
+    m.antes = v.qr : m.clock.mark() : vaciar(m.codigo)
+    m.texto.text = v.qr = "" ? "link.stremio.com" : "link.stremio.com  ·  " + tx(v.qrCode)
+    if v.qr = "" then
+        m.estado.text = lunTranslate("Preparando el código…") : return
+    end if
+    for each row in qr(v.qr)
+        c = m.codigo.createChild("Rectangle")
+        c.setFields({ translation: [row[0] * 12, row[1] * 12], width: row[2] * 12, height: 12, color: TINTA() })
+    end for
+    tic()
+end sub
+sub tic()
+    if m.antes = invalid or m.antes = "" then return
+    left_ = mayor(0, 270 - int(m.clock.totalSeconds()))
+    m.estado.text = lunTranslate("Esperando aprobación… ") + int(left_ / 60).toStr() + ":" + dos(left_ mod 60)
+end sub
+function tomaFoco() as boolean
+    aquiFoco() : return true
+end function
+function vuelve() as boolean
+    return tomaFoco()
+end function
+function onKeyEvent(k as string, baja as boolean) as boolean
+    if not baja then return false
+    r = teclaPildoras(m.pil, k)
+    if r = "otra" then
+        ordenar_({ f: "qr" })
+    else if r = "correo"
+        hacer({ que: "correo" })
+    else if r = "legacy"
+        hacer({ que: "correo", legacy: true })
+    end if
+    return r <> "" or k = "up" or k = "down"
+end function

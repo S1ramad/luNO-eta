@@ -1,0 +1,202 @@
+' RFC 1950/1951. Limit expansion to the maximum supported Stremio bitmap.
+function zbRead(r as object, n as integer) as integer
+    if r.pos + n > r.data.count() * 8 then throw "Truncated deflate stream"
+    v = 0
+    for i = 0 to n - 1
+        b = (r.data[int(r.pos / 8)] and (2 ^ (r.pos mod 8))) <> 0
+        if b then v = v + 2 ^ i
+        r.pos = r.pos + 1
+    end for
+    return v
+end function
+function zbTree(lengths as object) as object
+    counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for each n in lengths
+        if n < 0 or n > 15 then throw "Invalid Huffman length"
+        if n > 0 then counts[n] = counts[n] + 1
+    end for
+    nextCode = [] : code = 0
+    for n = 1 to 15
+        code = (code + counts[n - 1]) * 2 : nextCode[n] = code
+        if code + counts[n] > 2 ^ n then throw "Oversubscribed Huffman tree"
+    end for
+    tree = {}
+    for i = 0 to lengths.count() - 1
+        n = lengths[i]
+        if n > 0 then
+            tree[n.toStr() + ":" + nextCode[n].toStr()] = i : nextCode[n] = nextCode[n] + 1
+        end if
+    end for
+    return tree
+end function
+function zbSymbol(r as object, tree as object) as integer
+    code = 0
+    for n = 1 to 15
+        code = code * 2 + zbRead(r, 1) : k = n.toStr() + ":" + code.toStr()
+        if tree.doesExist(k) then return tree[k]
+    end for
+    throw "Invalid Huffman symbol"
+end function
+function zbFixed() as object
+    a = [] : b = []
+    for i = 0 to 287
+        a.push(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)
+    end for
+    for i = 0 to 31 : b.push(5) : end for
+    return { lit: zbTree(a), dist: zbTree(b), lengths: a }
+end function
+function zbAdler(data as object) as object
+    a = 1 : b = 0
+    for each v in data
+        a = (a + v) mod 65521 : b = (b + a) mod 65521
+    end for
+    return [int(b / 256), b mod 256, int(a / 256), a mod 256]
+end function
+function zbInflate(data as object) as object
+    if data.count() < 6 then throw "Truncated zlib"
+    cm = data[0] : fl = data[1]
+    if (cm and 15) <> 8 or int(cm / 16) > 7 or (cm * 256 + fl) mod 31 <> 0 or (fl and 32) <> 0 then throw "Invalid zlib header"
+    r = { data: data, pos: 16 } : out = []
+    lb = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258]
+    le = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0]
+    db = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577]
+    distExtra = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13]
+    final = 0
+    while final = 0
+        final = zbRead(r, 1) : kind = zbRead(r, 2)
+        if kind = 0 then
+            r.pos = int((r.pos + 7) / 8) * 8 : n = zbRead(r, 16) : inv = zbRead(r, 16)
+            if n + inv <> 65535 then throw "Invalid stored block"
+            for i = 1 to n
+                out.push(zbRead(r, 8))
+                if out.count() > 125000 then throw "Bitmap too large"
+            end for
+        else
+            if kind = 1 then
+                fixed = zbFixed() : lit = fixed.lit : dist = fixed.dist
+            else if kind = 2 then
+                nl = zbRead(r, 5) + 257 : nd = zbRead(r, 5) + 1 : nc = zbRead(r, 4) + 4
+                order = [16,17,18,0,8,7,9,6,10,5,11,4,10,5]
+                order = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]
+                cl = [] : for i = 0 to 18 : cl.push(0) : end for
+                for i = 0 to nc - 1 : cl[order[i]] = zbRead(r, 3) : end for
+                ct = zbTree(cl) : lens = []
+                while lens.count() < nl + nd
+                    sym = zbSymbol(r, ct)
+                    if sym < 16 then
+                        lens.push(sym)
+                    else
+                        if sym = 16
+                            if lens.count() = 0 then throw "Invalid repeat"
+                            val = lens.peek() : count = zbRead(r, 2) + 3
+                        else if sym = 17
+                            val = 0 : count = zbRead(r, 3) + 3
+                        else
+                            val = 0 : count = zbRead(r, 7) + 11
+                        end if
+                        if lens.count() + count > nl + nd then throw "Invalid repeat length"
+                        for j = 1 to count : lens.push(val) : end for
+                    end if
+                end while
+                ll = [] : dd = []
+                for i = 0 to nl - 1 : ll.push(lens[i]) : end for
+                for i = nl to nl + nd - 1 : dd.push(lens[i]) : end for
+                lit = zbTree(ll) : dist = zbTree(dd)
+            else
+                throw "Reserved deflate block"
+            end if
+            done = false
+            while not done
+                sym = zbSymbol(r, lit)
+                if sym < 256 then
+                    out.push(sym)
+                else if sym = 256
+                    done = true
+                else
+                    idx = sym - 257
+                    if idx < 0 or idx >= lb.count() then throw "Invalid length"
+                    count = lb[idx] + zbRead(r, le[idx]) : ds = zbSymbol(r, dist)
+                    if ds >= db.count() then throw "Invalid distance"
+                    back = db[ds] + zbRead(r, distExtra[ds])
+                    if back > out.count() or out.count() + count > 125000 then throw "Invalid back reference"
+                    for j = 1 to count : out.push(out[out.count() - back]) : end for
+                end if
+                if out.count() > 125000 then throw "Bitmap too large"
+            end while
+        end if
+    end while
+    r.pos = int((r.pos + 7) / 8) * 8
+    if int(r.pos / 8) <> data.count() - 4 then throw "Invalid zlib trailer"
+    sum = zbAdler(out)
+    for i = 0 to 3
+        if sum[i] <> data[data.count() - 4 + i] then throw "Adler checksum mismatch"
+    end for
+    return out
+end function
+' Stored blocks are valid RFC 1951 and avoid expensive compression on TV.
+function zbDeflate(data as object) as object
+    out = [120, 1] : offset_ = 0
+    while true
+        count = menor(65535, data.count() - offset_) : last = offset_ + count = data.count()
+        out.push(last ? 1 : 0) : out.push(count mod 256) : out.push(int(count / 256))
+        inv = 65535 - count : out.push(inv mod 256) : out.push(int(inv / 256))
+        for i = 0 to count - 1 : out.push(data[offset_ + i]) : end for
+        offset_ = offset_ + count
+        if last then exit while
+    end while
+    for each v in zbAdler(data) : out.push(v) : end for
+    return zbBytes(out)
+end function
+function zbBytes(values as object) as object
+    hex = "0123456789abcdef" : chunks = [] : part = ""
+    for each v in values
+        part = part + mid(hex, int(v / 16) + 1, 1) + mid(hex, (v mod 16) + 1, 1)
+        if len(part) >= 1024 then
+            chunks.push(part) : part = ""
+        end if
+    end for
+    chunks.push(part) : b = CreateObject("roByteArray") : b.fromHexString(junta(chunks, "")) : return b
+end function
+function watchedParse(serial as string, ids as object) as object
+    if ids.count() > 1000000 then throw "Too many videos"
+    index = {} : bytes = []
+    for i = 0 to ids.count() - 1
+        id = ids[i]
+        if type(id) <> "String" and type(id) <> "roString" then throw "Invalid video ID"
+        if id = "" or index.doesExist(id) then throw "Duplicate video ID"
+        index[id] = i
+        if i mod 8 = 0 then bytes.push(0)
+    end for
+    field = { ids: ids, index: index, bytes: bytes }
+    if serial = "" then return field
+    parts = serial.split(":")
+    if parts.count() < 3 then throw "Invalid watched field"
+    encoded = parts.pop() : lengthText = parts.pop() : anchor = junta(parts, ":")
+    if not CreateObject("roRegex", "^[1-9][0-9]*$", "").isMatch(lengthText) then throw "Invalid watched length"
+    length = val(lengthText)
+    if length > 1000000 or anchor = "" or not index.doesExist(anchor) or len(encoded) > 200000 then throw "Unknown watched anchor"
+    if not CreateObject("roRegex", "^[A-Za-z0-9+/]+={0,2}$", "").isMatch(encoded) then throw "Invalid base64"
+    compressed = CreateObject("roByteArray") : compressed.fromBase64String(encoded) : old = zbInflate(compressed)
+    if old.count() < int((length + 7) / 8) then throw "Truncated bitmap"
+    shift = length - 1 - index[anchor]
+    for i = 0 to ids.count() - 1
+        j = i + shift
+        if j >= 0 and j < length and (old[int(j / 8)] and (2 ^ (j mod 8))) <> 0 then watchedSet(field, ids[i], true)
+    end for
+    return field
+end function
+sub watchedSet(field as object, id as string, on as boolean)
+    if not field.index.doesExist(id) then throw "Unknown video ID"
+    i = field.index[id] : p = int(i / 8) : mask = 2 ^ (i mod 8)
+    if on then field.bytes[p] = field.bytes[p] or mask else field.bytes[p] = field.bytes[p] and (255 - mask)
+end sub
+function watchedGet(field as object, id as string) as boolean
+    if not field.index.doesExist(id) then return false
+    i = field.index[id] : return (field.bytes[int(i / 8)] and (2 ^ (i mod 8))) <> 0
+end function
+function watchedSerialize(field as object) as string
+    if field.ids.count() = 0 then return ""
+    i = field.ids.count() - 1
+    while i > 0 and not watchedGet(field, field.ids[i]) : i = i - 1 : end while
+    return field.ids[i] + ":" + (i + 1).toStr() + ":" + zbDeflate(field.bytes).toBase64String()
+end function

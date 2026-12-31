@@ -8,6 +8,7 @@
         <field id="libre" type="boolean" value="true" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/catalogs.bs" />
     <script type="text/brightscript" uri="pkg:/source/pistas.bs" />
     <script type="text/brightscript" uri="pkg:/source/cosas.bs" />
     <script type="text/brightscript" uri="Pedido.bs" />

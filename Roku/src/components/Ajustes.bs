@@ -8,12 +8,21 @@ end sub
 sub arma()
     v = m.cuenta.vista : man = m.cuenta.manifiesto
     if v = invalid or v.etapa <> "app" then return
-    vaciar(m.quien) : y = 170 : l = [] : nombres = { latino: "Español latino", ingles: "Inglés", original: "Idioma original" }
+    vaciar(m.quien) : y = 170 : l = [] : nombres = { latino: "Español (Latinoamérica)", espana: "Español (España)", ingles: "Inglés", original: "Idioma original" }
     if v.perfil <> invalid then
         g = m.quien.createChild("Group") : avatar(g, v.perfil, 108) : letrero(m.quien, v.perfil.nombre, 136, 18, 36, "bold") : letrero(m.quien, v.correo, 136, 64, 26, "regular", SUAVE()) : y = 310
     end if
     l.push({ id: "audio", t: "Audio que se pone solo", v: nombres[v.audio] })
-    if v.perfil <> invalid then
+    if v.stremio then
+        l.push({ cabeza: true, t: "Stremio Sync", v: v.correo })
+        l.push({ cabeza: true, t: "Cambios pendientes", v: tx(v.pendingCount) })
+        subs = { off: "Apagados", smart: "Inteligentes", ingles: "Inglés", latino: "Español (Latinoamérica)", espana: "Español (España)" }
+        l.push({ id: "subs", t: "Subtítulos predeterminados", v: subs[v.subtitlePref] })
+        l.push({ id: "diag", t: "Diagnóstico de catálogos", v: man = invalid or man.diagnostics = invalid ? "" : man.diagnostics.count().toStr() })
+        l.push({ id: "manual", t: "Agregar link de addon" })
+    end if
+    l.push({ id: "lang", t: "Idioma de la app", v: m.global.appLanguage = "en" ? "Inglés" : "Español" })
+    if v.perfil <> invalid and not v.stremio then
         l.push({ id: "cambiar", t: "Cambiar de perfil" }) : l.push({ id: "gustos", t: "Lo que me gusta", v: v.perfil.gustos.count().toStr() })
     end if
     if v.correo <> "" then l.push({ id: "sync", t: "Sincronizar ahora", v: v.falla })
@@ -26,7 +35,24 @@ end sub
 sub elegida(e as object)
     id = e.getData().id : v = m.cuenta.vista
     if id = "audio" then
-        ordenar_({ f: "audio", audio: v.audio = "latino" ? "ingles" : v.audio = "ingles" ? "original" : "latino" })
+        ordenar_({ f: "audio", audio: v.audio = "original" ? "ingles" : v.audio = "ingles" ? "latino" : v.audio = "latino" ? "espana" : "original" })
+    else if id = "subs" then
+        p = v.subtitlePref
+        ordenar_({ f: "subtitle", pref: p = "off" ? "smart" : p = "smart" ? "ingles" : p = "ingles" ? "latino" : p = "latino" ? "espana" : "off" })
+    else if id = "lang" then
+        ordenar_({ f: "language", lang: m.global.appLanguage = "en" ? "es" : "en" })
+    else if id = "diag" then
+        text_ = ""
+        if m.cuenta.manifiesto <> invalid
+            for each d in li(m.cuenta.manifiesto.diagnostics)
+                text_ = text_ + d.nombre + ": " + junta(d.shelves, ", ") + chr(10)
+            end for
+        end if
+        hacer({ que: "pregunta", titulo: "Diagnóstico de catálogos", texto: text_ = "" ? "No hay addons disponibles." : text_, lineas: [{ t: "Entendido" }] })
+    else if id = "manual" then
+        d = CreateObject("roSGNode", "StandardKeyboardDialog") : d.title = lunTranslate("Link del addon") : d.buttons = [lunTranslate("Guardar"), lunTranslate("Cancelar")]
+        d.observeFieldScoped("buttonSelected", "manualEscrito") : d.observeFieldScoped("wasClosed", "manualCerrado")
+        m.dialogo = d : m.top.getScene().dialog = d
     else if id = "cambiar" then
         ordenar_({ f: "cambiarPerfil" })
     else if id = "gustos" then
@@ -42,6 +68,15 @@ sub elegida(e as object)
     else if id = "entrar" then
         ordenar_({ f: "entrar" })
     end if
+end sub
+sub manualEscrito()
+    if m.dialogo <> invalid
+        if m.dialogo.buttonSelected = 0 then ordenar_({ f: "stManual", url: m.dialogo.text })
+        m.dialogo.close = true
+    end if
+end sub
+sub manualCerrado()
+    m.dialogo = invalid
 end sub
 function tomaFoco() as boolean
     m.l.setFocus(true) : return true

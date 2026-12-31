@@ -14,7 +14,7 @@ function fuente(tam as integer, peso = "regular" as string) as object
     return f
 end function
 function letrero(padre as object, texto as string, x as float, y as float, tam as integer, peso = "regular" as string, color = "0xFFFFFFFF" as string, ancho = 0 as float, renglones = 1 as integer) as object
-    l = padre.createChild("Label") : l.setFields({ translation: [x, y], font: fuente(tam, peso), color: color, text: texto })
+    l = padre.createChild("Label") : l.setFields({ translation: [x, y], font: fuente(tam, peso), color: color, text: lunTranslate(texto) })
     if ancho > 0 then
         l.width = ancho
         if renglones > 1 then

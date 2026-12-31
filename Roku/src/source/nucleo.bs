@@ -263,7 +263,71 @@ function versionDe(o as dynamic) as dynamic
     else if pesa > 0 then
         peso = Int(pesa / 1000000 + 0.5).toStr() + " MB"
     end if
-    return { nombre: n.replace(chr(10), " "), url: u, archivo: archivo, peso: peso, latino: instr(1, lcase(n), "latino") > 0, duda: si(o.dudoso), clave: left(archivo = "" ? n : archivo, 300) }
+    meta = stStreamMeta(o, pesa)
+    if peso = "" then peso = meta.peso
+    return { nombre: n.replace(chr(10), " "), url: u, archivo: archivo, peso: peso, latino: instr(1, lcase(n), "latino") > 0, duda: si(o.dudoso), clave: left(archivo = "" ? n : archivo, 300), info: meta }
+end function
+function stMatch(pattern as string, value as string) as boolean
+    return CreateObject("roRegex", pattern, "i").isMatch(value)
+end function
+function stStreamMeta(o as object, size as double) as object
+    h = aa(o.behaviorHints) : filename = h = invalid ? "" : tx(h.filename)
+    raw = tx(o.name) + chr(10) + tx(o.title) + chr(10) + tx(o.description) + chr(10) + filename
+    tags = [] : langs = []
+    for each pair in [["2160p|4k|uhd", "4K"], ["1080[pi]?", "1080p"], ["720p", "720p"], ["dolby vision|\bdovi\b|\bdv\b", "DV"], ["hdr10\+", "HDR10+"], ["hdr10|\bhdr\b", "HDR"], ["hevc|x265|h[ .]?265", "HEVC"], ["remux", "REMUX"], ["atmos", "Atmos"], ["true[ ._-]?hd", "TrueHD"], ["dts[ ._-]?hd", "DTS-HD"], ["eac3|ddp|dd\+", "DDP"], ["ac3|dolby digital", "AC3"], ["aac", "AAC"]]
+        if stMatch(pair[0], raw) then tags.push(pair[1])
+    end for
+    for each pair in [["latino|latam|es[-_ ]?419|🇲🇽", "ES-LAT"], ["castellano|es[-_ ]?es|🇪🇸", "ES"], ["english|ingl[eé]s|\beng\b|🇺🇸|🇬🇧", "EN"], ["multi|dual audio", "MULTI"], ["japanese|jpn|🇯🇵", "JA"], ["french|franc[eé]s|🇫🇷", "FR"]]
+        if stMatch(pair[0], raw) then langs.push(pair[1])
+    end for
+    if size <= 0 then
+        match = CreateObject("roRegex", "(\d+(?:[.,]\d+)?)\s*(GB|GiB|MB|MiB)", "i").match(raw)
+        if match.count() > 2 then
+            unit_ = lcase(match[2]) : scale = unit_ = "gb" ? 1000000000# : unit_ = "gib" ? 1073741824# : unit_ = "mib" ? 1048576# : 1000000#
+            size = val(match[1].replace(",", ".")) * scale
+        end if
+    end if
+    label = ""
+    if size >= 1000000000 then
+        tenths = int(size / 100000000 + 0.5) : label = int(tenths / 10).toStr() + "." + (tenths mod 10).toStr() + " GB"
+    else if size > 0
+        label = int(size / 1000000 + 0.5).toStr() + " MB"
+    end if
+    provider = tx(o.name).split(chr(10))[0].trim() : cache = ""
+    match = CreateObject("roRegex", "^\[(TB\+|RD\+|AD\+|PM\+|DL|NC)\]", "i").match(provider)
+    if match.count() > 1 then cache = ucase(match[1])
+    return { tags: tags, idiomas: langs, bytes: size, peso: label, pesado: size >= 25000000000#, raw: raw, provider: provider, cache: cache }
+end function
+function stStreamCaps() as object
+    caps = { aac: false, ac3: false, eac3: false, dts: false, truehd: false, hevc: false, dv: false }
+    try
+        device = CreateObject("roDeviceInfo") : display = device.getDisplayProperties()
+        caps.dv = aa(display) <> invalid and si(display.DolbyVision)
+        for each codec in ["aac", "ac3", "eac3", "dts", "truehd"]
+            result = device.canDecodeAudio({ codec: codec, channels: 2 })
+            if aa(result) <> invalid then caps[codec] = si(result.result)
+        end for
+        result = device.canDecodeVideo({ codec: "hevc", width: 3840, height: 2160 })
+        if aa(result) <> invalid then caps.hevc = si(result.result)
+    catch e
+        ' Unknown capabilities remain conservative.
+    end try
+    return caps
+end function
+function stStreamScore(v as object, caps as object, pref as string) as integer
+    if v.info = invalid then return 0
+    raw = v.info.raw : score = 0
+    if stMatch("true[ ._-]?hd", raw) and not caps.truehd then score = score - 200
+    if stMatch("dts", raw) and not caps.dts then score = score - 200
+    if stMatch("eac3|ddp|dd\+", raw) and not caps.eac3 then score = score - 60
+    if stMatch("dolby vision|\bdovi\b|\bdv\b", raw) and not caps.dv then score = score - 150
+    if stMatch("hevc|x265|h[ .]?265", raw) and not caps.hevc then score = score - 50
+    if stMatch("2160p|4k|uhd", raw) then score = score + 4 else if stMatch("1080p", raw) then score = score + 3 else if stMatch("720p", raw) then score = score + 2
+    if pref = "ingles" and stMatch("english|ingl[eé]s|\beng\b|🇺🇸|🇬🇧", raw) then score = score + 12
+    if pref = "latino" and stMatch("latino|latam|es[-_ ]?419|🇲🇽", raw) then score = score + 12
+    if pref = "espana" and stMatch("castellano|es[-_ ]?es|🇪🇸", raw) then score = score + 12
+    if si(v.duda) then score = score - 100
+    return score
 end function
 
 ' Plataformas y listas

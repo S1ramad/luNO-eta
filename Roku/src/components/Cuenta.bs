@@ -1,6 +1,196 @@
 sub init()
     m.top.functionName = "correr"
 end sub
+
+' Direct Stremio sessions are independent of the optional Supabase account.
+sub stStartQr()
+    m.qr = invalid : m.falla = "" : publicar()
+    r = stLink("create")
+    if not r.ok or aa(r.result) = invalid then
+        m.falla = "No se pudo crear el código de Stremio." : publicar() : return
+    end if
+    url = tx(r.result.link) : code = tx(r.result.code)
+    if left(lcase(url), 25) <> "https://link.stremio.com/" or code = "" or len(url) > 106 then
+        m.falla = "El código de Stremio no es válido." : publicar() : return
+    end if
+    m.qr = { st: true, codigo: code, url: url, pregunta: m.reloj.totalMilliseconds() + 3000, vence: m.reloj.totalMilliseconds() + 270000 }
+    publicar()
+end sub
+function stLogin(key as string) as boolean
+    r = stUser(key)
+    if not r.ok or aa(r.result) = invalid then return false
+    u = { id: tx(r.result._id), email: tx(r.result.email) }
+    if u.id = "" then u.id = tx(r.result.id)
+    if u.id = "" then return false
+    guardar("stKey", key) : guardar("stUser", formatJson(u)) : m.qr = invalid
+    stActivate(key, u) : return true
+end function
+sub stActivate(key as string, u as object)
+    m.stKey = key : m.stUser = u : m.stSection = "stq:" + u.id
+    m.stPending = stStoreRead(m.stSection)
+    if type(m.stPending) <> "roArray" then m.stPending = []
+    m.stItems = {} : m.stMeta = {} : m.stElapsed = {} : m.stProviders = []
+    cached = stStoreRead("sta:" + u.id)
+    if type(cached) = "roArray" then m.stProviders = cached
+    m.invitado = true : m.sesion = invalid : m.qr = invalid : m.falla = "" : m.aviso = ""
+    m.perfil = { id: u.id, nombre: u.email, color: 0, cara: invalid, foto: "", gustos: [], crudo: {} }
+    m.ultimo = u.id : m.gustan = {} : m.vistos = {} : m.nuevosG = {} : m.nuevosV = {} : m.historial = {}
+    stProjectPending() : publicar() : stImport() : stSync()
+end sub
+sub stProjectPending()
+    view = stClone(m.stItems)
+    for each op in m.stPending
+        try
+            if op.titulo.tipo = "series" and op.kind = "mark" then
+                ' The remote bitmap needs the complete episode list before it can be changed.
+                ' A local projection is safe until the operation can be reconciled.
+            else if op.titulo.tipo = "series" and op.fin = true then
+                localOp = stClone(op) : localOp.fin = false
+                view[op.titulo.id] = stApply(view[op.titulo.id], localOp, [])
+            else
+                view[op.titulo.id] = stApply(view[op.titulo.id], op, [])
+            end if
+        catch e
+            ' Keep an unprojectable operation in the durable queue.
+        end try
+    end for
+    projection = stProject(view) : m.gustan = projection.likes : m.vistos = projection.progress : m.stMarks = projection.marks
+end sub
+sub stImport()
+    r = stAddons(m.stKey)
+    if r.ok and aa(r.result) <> invalid then
+        m.stProviders = [] : seen = {}
+        for each a in li(r.result.addons)
+            url = tx(a.transportUrl) : base = addonLink(url)
+            if base <> "" and not seen.doesExist(base) then
+                seen[base] = true : man = addon(base, "/manifest.json")
+                if not fallo(man) then m.stProviders.push({ base: base, manifest: man })
+            end if
+        end for
+        if m.stProviders.count() > 0 and len(formatJson(m.stProviders)) < 3600 then
+            stStoreWrite("sta:" + m.stUser.id, m.stProviders)
+        end if
+    end if
+    manual = guardado("addon")
+    if manual <> "" then
+        found = false
+        for each p in m.stProviders
+            if p.base = manual then found = true
+        end for
+        if not found then
+            man = addon(manual, "/manifest.json")
+            if not fallo(man) then m.stProviders.push({ base: manual, manifest: man })
+        end if
+    end if
+    m.base = ""
+    for each p in m.stProviders
+        for each resource in li(p.manifest.resources)
+            if tx(resource) = "stream" or (aa(resource) <> invalid and tx(resource.name) = "stream") then m.base = p.base
+        end for
+        if m.base <> "" then exit for
+    end for
+    m.global.stProviders = m.stProviders
+    m.top.manifiesto = stCatalogIndex(m.stProviders)
+end sub
+function stQueue(op as object) as boolean
+    pending = []
+    for each old in m.stPending
+        if old.kind = op.kind and old.titulo.id = op.titulo.id and tx(old.video) = tx(op.video) then
+            if op.kind = "play" then op.delta = op.delta + nm(old.delta)
+        else
+            pending.push(old)
+        end if
+    end for
+    pending.push(op)
+    if not stStoreWrite(m.stSection, pending) then
+        m.falla = "La cola local está llena. Sincroniza antes de continuar." : publicar() : return false
+    end if
+    m.stPending = pending : m.stNext = m.reloj.totalMilliseconds() + 30000 : return true
+end function
+sub stQueuePlayback(o as object)
+    p = o.avance : elapsed = nm(o.elapsed) : previous = nm(m.stElapsed[p.video])
+    if elapsed < previous then previous = 0
+    delta = mayor(0, elapsed - previous)
+    op = { kind: "play", titulo: ligero(p.titulo), video: p.video, fecha: ahora(), posicion: p.posicion, dura: p.dura,
+        elapsed: elapsed, delta: delta, fin: o.completo = true }
+    if stQueue(op) then m.stElapsed[p.video] = elapsed
+end sub
+function stEpisodeIds(t as object) as object
+    raw = []
+    for each e in li(t.episodios)
+        raw.push({ id: e.id, season: e.temporada, episode: e.numero, released: e.sale })
+    end for
+    if raw.count() = 0 then
+        for each p in m.stProviders
+            man = addon(p.base, "/meta/" + esc(t.tipo) + "/" + esc(t.id) + ".json")
+            if not fallo(man) and aa(man.meta) <> invalid then
+                raw = li(man.meta.videos)
+                if raw.count() > 0 then exit for
+            end if
+        end for
+    end if
+    return stOrderedIds(raw)
+end function
+sub stSync()
+    if m.stKey = "" then return
+    m.stNext = -1 : r = stUser(m.stKey)
+    if not r.ok then
+        m.falla = "Sin conexión con Stremio." : m.stNext = m.reloj.totalMilliseconds() + 60000 : publicar() : return
+    end if
+    meta = stMeta(m.stKey)
+    if not meta.ok or type(meta.result) <> "roArray" then
+        m.falla = "No se pudo leer la biblioteca de Stremio." : m.stNext = m.reloj.totalMilliseconds() + 60000 : publicar() : return
+    end if
+    nextMeta = {} : changed = []
+    for each pair in meta.result
+        if type(pair) = "roArray" and pair.count() >= 2 then
+            id = tx(pair[0]) : nextMeta[id] = pair[1]
+            if not m.stMeta.doesExist(id) or m.stMeta[id] <> pair[1] then changed.push(id)
+        end if
+    end for
+    for i = 0 to changed.count() - 1 step 50
+        batch = [] : for j = i to menor(i + 49, changed.count() - 1) : batch.push(changed[j]) : end for
+        got = stGet(m.stKey, batch)
+        if not got.ok or type(got.result) <> "roArray" then
+            m.falla = "No se pudo actualizar la biblioteca." : m.stNext = m.reloj.totalMilliseconds() + 60000 : publicar() : return
+        end if
+        for each item in got.result
+            if tx(item._id) <> "" then m.stItems[tx(item._id)] = item
+        end for
+    end for
+    for each id in m.stItems
+        if not nextMeta.doesExist(id) then m.stItems.delete(id)
+    end for
+    m.stMeta = nextMeta : remaining = []
+    for each op in m.stPending
+        try
+            latest = stGet(m.stKey, [op.titulo.id])
+            if not latest.ok or type(latest.result) <> "roArray" then throw "Fetch failed"
+            old = latest.result.count() > 0 ? latest.result[0] : invalid
+            ids = []
+            if op.titulo.tipo = "series" and (op.kind = "mark" or op.fin = true) then ids = stEpisodeIds(op.titulo)
+            item = stApply(old, op, ids) : sent = stPut(m.stKey, [item])
+            if not sent.ok then throw "Write failed"
+            m.stItems[op.titulo.id] = item
+        catch e
+            remaining.push(op)
+        end try
+    end for
+    if m.stPending.count() > 0
+        if stStoreWrite(m.stSection, remaining) then m.stPending = remaining
+    end if
+    stProjectPending()
+    m.falla = m.stPending.count() > 0 ? "Hay cambios pendientes de sincronizar." : ""
+    m.stNext = m.reloj.totalMilliseconds() + 60000 : publicar()
+end sub
+sub stLogout()
+    stApi("logout", { type: "Logout", authKey: m.stKey })
+    ' Retain unacknowledged operations under this account's ID until it signs in again.
+    stClearSection("sta:" + m.stUser.id)
+    guardar("stKey", "") : guardar("stUser", "")
+    m.stKey = "" : m.stUser = invalid : m.stNext = -1 : m.stPending = [] : m.stProviders = []
+    m.global.stProviders = [] : m.invitado = false : m.perfil = invalid : m.qr = invalid : m.falla = "" : cargar() : escogeAddon() : publicar() : traeManifiesto()
+end sub
 function CASA() as string
     return "https://tu-proyecto.supabase.co/"
 end function
@@ -22,7 +212,13 @@ end sub
 sub correr()
     m.port = CreateObject("roMessagePort") : m.top.observeField("orden", m.port) : m.reloj = CreateObject("roTimespan") : m.reloj.mark()
     m.sesion = leer(guardado("sesion")) : m.invitado = guardado("sinCuenta") <> "" : m.perfil = invalid : u = aa(leer(guardado("perfil"))) : m.ultimo = u = invalid ? "" : tx(u.id) : m.perfiles = [] : m.aviso = "" : m.falla = "" : m.qr = invalid
-    m.plan = -1 : m.visto = -1000000 : m.seq = 0 : m.gustoAntes = "" : m.manif = invalid : m.base = "" : cargar() : escogeAddon() : publicar() : traeManifiesto()
+    m.plan = -1 : m.visto = -1000000 : m.seq = 0 : m.gustoAntes = "" : m.manif = invalid : m.base = "" : cargar() : escogeAddon()
+    m.stKey = guardado("stKey") : m.stUser = leer(guardado("stUser")) : m.stNext = -1
+    if m.stKey <> "" and m.stUser <> invalid then
+        stActivate(m.stKey, m.stUser)
+    else
+        publicar() : traeManifiesto()
+    end if
     ' Al abrir siempre se pregunta quién está viendo; el de la última vez queda señalado
     paraMi()
     while true
@@ -32,13 +228,19 @@ sub correr()
         else if m.plan >= 0 then
             t = mayor(1, m.plan - m.reloj.totalMilliseconds())
         end if
+        if m.stNext >= 0 and m.qr = invalid then
+            stWait = mayor(1, m.stNext - m.reloj.totalMilliseconds())
+            if t = 0 or stWait < t then t = stWait
+        end if
         e = wait(t, m.port)
         if type(e) = "roSGNodeEvent" then hacer(e.getData()) else tocar()
     end while
 end sub
 ' Lo que toca por la hora: preguntar por el QR o sincronizar
 sub tocar()
-    if m.qr <> invalid then
+    if m.stNext >= 0 and m.reloj.totalMilliseconds() >= m.stNext and m.qr = invalid then
+        m.stNext = -1 : stSync()
+    else if m.qr <> invalid then
         if m.reloj.totalMilliseconds() >= m.qr.pregunta then preguntaQr()
     else if m.plan >= 0 and m.reloj.totalMilliseconds() >= m.plan then
         m.plan = -1 : sincronizar()
@@ -55,10 +257,13 @@ sub hacer(o as object)
     f = o.f
     if f = "corazon" then
         id = o.titulo.id : antes = m.gustan[id] : si_ = antes = invalid or antes.borrado : a = ahora()
-        m.gustan[id] = { titulo: ligero(o.titulo), agregado: si_ or antes = invalid ? a : antes.agregado, fecha: a, borrado: not si_ } : m.nuevosG[id] = true : cambio(2000) : paraMi()
+        m.gustan[id] = { titulo: ligero(o.titulo), agregado: si_ or antes = invalid ? a : antes.agregado, fecha: a, borrado: not si_ } : m.nuevosG[id] = true
+        if m.stKey <> "" then stQueue({ kind: "like", titulo: ligero(o.titulo), on: si_, fecha: a })
+        cambio(2000) : paraMi()
     else if f = "avance" then
         p = o.avance : p.fecha = ahora() : p.borrado = false : p.titulo = ligero(p.titulo) : m.vistos[p.video] = p : m.nuevosV[p.video] = true
         if o.vista <> invalid and m.perfil <> invalid then m.historial[o.vista.id] = o.vista
+        if m.stKey <> "" then stQueuePlayback(o)
         cambio(o.fin = true ? 0 : 30000)
         if o.fin = true then paraMi()
     else if f = "olvidar" then
@@ -84,9 +289,30 @@ sub hacer(o as object)
         end if
     else if f = "audio" then
         guardar("audio", o.audio) : publicar()
+    else if f = "language" then
+        guardar("language", o.lang) : m.global.appLanguage = o.lang : publicar()
+    else if f = "subtitle" then
+        guardar("subtitle", o.pref) : publicar()
+    else if f = "stManual" then
+        base = addonLink(o.url)
+        if base <> "" and left(lcase(base), 8) = "https://" then
+            guardar("addon", base) : stImport() : publicar()
+            m.top.hecho = { bien: true, texto: "" }
+        else
+            m.top.hecho = { bien: false, texto: "El link del addon no es válido." }
+        end if
+    else if f = "stMark" and m.stKey <> "" then
+        if stQueue({ kind: "mark", titulo: ligero(o.titulo), video: o.video, on: o.on, fecha: ahora() }) then
+            stProjectPending() : publicar() : stSync()
+        end if
+    else if f = "stremioClave" then
+        r = stApi("login", { type: "Login", email: o.correo, password: o.clave, facebook: false })
+        bien = r.ok and aa(r.result) <> invalid and tx(r.result.authKey) <> ""
+        if bien then bien = stLogin(r.result.authKey)
+        m.top.hecho = { bien: bien, texto: bien ? "" : "No se pudo iniciar sesión en Stremio." }
     else if f = "sincronizar" then
         avisar(true)
-        if m.sesion <> invalid then sincronizar()
+        if m.stKey <> "" then stSync() else if m.sesion <> invalid then sincronizar()
     else if f = "perfil" then
         for each p in m.perfiles
             if p.id = o.id then
@@ -118,11 +344,15 @@ sub hacer(o as object)
             m.top.hecho = { bien: false, texto: t }
         end if
     else if f = "qr" then
+        stStartQr()
+    else if f = "legacyQr" then
         empiezaQr()
     else if f = "sinCuenta" then
         guardar("sinCuenta", "1") : m.invitado = true : m.qr = invalid : m.perfil = invalid : m.aviso = "" : cargar() : publicar() : paraMi()
     else if f = "entrar" then
         guardar("sinCuenta", "") : m.invitado = false : publicar()
+    else if f = "salir" and m.stKey <> "" then
+        stLogout()
     else if f = "salir" then
         if o.fuerza <> true and m.perfil <> invalid then sincronizar()
         if o.fuerza <> true and m.sesion <> invalid and not (vacio(m.nuevosG) and vacio(m.nuevosV) and vacio(m.historial)) then
@@ -174,11 +404,14 @@ sub publicar()
     for each k in m.ultimos
         ultimos[k] = { episodio: m.ultimos[k].episodio, fin: m.ultimos[k].posicion / m.ultimos[k].dura >= 0.93, nombre: m.ultimos[k].titulo.nombre }
     end for
-    m.top.avances = { videos: avances, titulos: ultimos }
+      m.top.avances = { videos: avances, titulos: ultimos, marcas: m.stKey <> "" and m.stMarks <> invalid ? m.stMarks : {} }
     perfiles = []
     for each p in m.perfiles : perfiles.push(paraVer(p)) : end for
     a = guardado("audio")
-    m.top.vista = { seq: m.seq, etapa: m.sesion = invalid and not m.invitado ? "entrar" : m.sesion <> invalid and m.perfil = invalid ? "perfiles" : "app", correo: m.sesion = invalid ? "" : m.sesion.correo, perfiles: perfiles, ultimo: m.ultimo, perfil: m.perfil = invalid ? invalid : paraVer(m.perfil), lista: lista_, seguir: seguir, masSeries: series > 0, aviso: m.aviso, falla: m.falla, qr: m.qr = invalid ? "" : m.qr.url, audio: a = "" ? "latino" : a, base: m.base, propio: guardado("addon") <> "", pendiente: m.pendiente = true }
+    subpref = guardado("subtitle")
+    if subpref = "" then subpref = "smart"
+      pending_ = m.stKey <> "" and m.stPending <> invalid ? m.stPending.count() : 0
+      m.top.vista = { seq: m.seq, etapa: m.sesion = invalid and not m.invitado ? "entrar" : m.sesion <> invalid and m.perfil = invalid ? "perfiles" : "app", correo: m.stKey <> "" and m.stUser <> invalid ? m.stUser.email : m.sesion = invalid ? "" : m.sesion.correo, perfiles: perfiles, ultimo: m.ultimo, perfil: m.perfil = invalid ? invalid : paraVer(m.perfil), lista: lista_, seguir: seguir, masSeries: series > 0, aviso: m.aviso, falla: m.falla, qr: m.qr = invalid ? "" : m.qr.url, qrCode: m.qr = invalid ? "" : tx(m.qr.codigo), audio: a = "" ? "original" : a, subtitlePref: subpref, base: m.base, propio: guardado("addon") <> "", pendiente: m.pendiente = true or pending_ > 0, pendingCount: pending_, stremio: m.stKey <> "", legacy: instr(1, CASA(), "tu-proyecto") = 0 }
 end sub
 function paraVer(p as object) as object
     return { id: p.id, nombre: p.nombre, color: p.color, cara: p.cara, foto: tx(p.foto), gustos: p.gustos }
@@ -211,6 +444,7 @@ sub cargar()
     end for
 end sub
 sub conservar()
+    if m.stKey <> "" then return
     ' Hasta 9 mil letras; de más, se quedan las más nuevas
     g = [] : v = [] : largo = 0
     for each x in ordenados(m.vistos, "fecha")
@@ -449,7 +683,17 @@ end sub
 sub preguntaQr()
     t = m.qr : t.pregunta = m.reloj.totalMilliseconds() + 2000
     if m.reloj.totalMilliseconds() > t.vence then
-        empiezaQr() : return ' se cambia antes de que venza
+        if t.st = true then stStartQr() else empiezaQr()
+        return
+    end if
+    if t.st = true then
+        claim = stLink("read", t.codigo)
+        if claim.ok and aa(claim.result) <> invalid and tx(claim.result.authKey) <> "" then
+            if not stLogin(claim.result.authKey) then
+                m.qr = invalid : m.falla = "No se pudo validar la cuenta de Stremio." : publicar()
+            end if
+        end if
+        return
     end if
     q = chr(34) : r = nube("POST", "functions/v1/qr", "{" + q + "action" + q + ":" + cj("claim") + "," + q + "code" + q + ":" + cj(t.codigo) + "," + q + "secret" + q + ":" + cj(t.secreto) + "}", "", false)
     if fallo(r) then

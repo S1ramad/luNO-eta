@@ -1,8 +1,10 @@
 ' Quien manda: qué pantalla se ve, el menú, las preguntas y el video.
 sub init()
+    reg = CreateObject("roRegistrySection", "luneta")
+    m.global.addFields({ appLanguage: reg.exists("language") and reg.read("language") = "en" ? "en" : "es" })
     m.top.backgroundUri = "" : m.top.backgroundColor = TINTA() : a = CreateObject("roHttpAgent") : a.setCertificatesFile("common:/certs/ca-bundle.crt") : a.initClientCertificates() : m.top.setHttpAgent(a)
     m.paginas = m.top.createChild("Group") : m.aqui = m.top.createChild("Group") : m.menuG = m.top.createChild("Group") : m.encima = m.top.createChild("Group") : m.videoG = m.top.createChild("Group") : m.pila = [] : m.etapa = "" : m.seq = 0 : m.quien = ""
-    m.cuenta = m.top.createChild("Cuenta") : m.global.addFields({ cuenta: m.cuenta, base: FABRICA(), corazones: {}, arte: fondosGuardados(), taller: CreateObject("roSGNode", "Group") }) : m.cuenta.observeField("vista", "cambio") : m.cuenta.observeField("manifiesto", "cambioManifiesto") : m.cuenta.control = "run" : entrada()
+    m.cuenta = m.top.createChild("Cuenta") : m.global.addFields({ cuenta: m.cuenta, base: FABRICA(), stProviders: [], corazones: {}, arte: fondosGuardados(), taller: CreateObject("roSGNode", "Group") }) : m.cuenta.observeField("vista", "cambio") : m.cuenta.observeField("manifiesto", "cambioManifiesto") : m.cuenta.control = "run" : entrada()
     d = CreateObject("roDeviceInfo") : m.pinta = m.top.createChild("Timer") : m.pinta.duration = 25 : m.pinta.observeField("fire", "fondosDeHoy") : m.pinta.control = "start" : print "LUNETA "; VERSION(); " "; d.getModel(); " "; d.getUIResolution().height; " "; d.getVideoMode(); " chica "; chica()
 end sub
 ' Entrada: las nubes se van deshaciendo y dejan ver la luna del logo. No estorba: lo de atrás se sigue cargando
@@ -53,12 +55,19 @@ sub llegaArte(e as object)
     if not fallo(r) then m.global.arte = r.arte
 end sub
 sub cambio()
+    if m.lang <> m.global.appLanguage then
+        oldLang = m.lang : m.lang = m.global.appLanguage
+        if oldLang <> invalid and m.pila.count() > 0 then
+            m.casa = invalid
+            seccion("Ajustes", {}, "ajustes")
+        end if
+    end if
     v = m.cuenta.vista : m.global.base = v.base
     if v.seq >= m.seq then
         c = {} : for each t in v.lista : c[t.id] = true : end for
         m.global.corazones = c
     end if
-    if v.pendiente then pregunta({ titulo: "Hay cambios sin subir", texto: "No hay conexión con tu cuenta. Si sales ahora se pierde lo último que guardaste en este Roku.", indice: 1, lineas: [{ t: "Salir de todos modos", accion: { que: "orden", orden: { f: "salir", fuerza: true } } }, { t: "Cancelar" }] })
+    if v.pendiente and not v.stremio then pregunta({ titulo: "Hay cambios sin subir", texto: "No hay conexión con tu cuenta. Si sales ahora se pierde lo último que guardaste en este Roku.", indice: 1, lineas: [{ t: "Salir de todos modos", accion: { que: "orden", orden: { f: "salir", fuerza: true } } }, { t: "Cancelar" }] })
     quien = v.etapa + (v.perfil = invalid ? "" : v.perfil.id)
     if quien = m.quien then return
     m.quien = quien : cierraVideo() : vaciar(m.encima) : guardaMenu() : m.duda = invalid : vaciar(m.paginas) : m.pila = [] : m.casa = invalid
@@ -72,6 +81,10 @@ sub cambio()
 end sub
 sub cambioManifiesto()
     if m.menu <> invalid then abreMenu()
+    man = m.cuenta.manifiesto
+    if man <> invalid and man.catalogos = true and m.pila.count() = 1 and m.pila[0].id = "inicio" and m.video = invalid then
+        m.casa = invalid : seccion("Filas", { clase: "inicio" }, "inicio")
+    end if
 end sub
 
 ' Pantallas
@@ -144,8 +157,10 @@ sub haz(a as object)
     q = a.que
     if q = "ficha" then
         abre("Ficha", { titulo: a.titulo, ver: a.ver = true, sigue: a.sigue = true }, "")
+    else if q = "versiones" then
+        abre("Versiones", a, "")
     else if q = "correo" then
-        abre("Correo", {}, "")
+        abre("Correo", { legacy: a.legacy = true }, "")
     else if q = "editor" then
         abre("Editor", { perfil: a.perfil }, "")
     else if q = "avisa" then

@@ -91,11 +91,30 @@ function mejorEspanol(l as object, sinForzados as boolean) as dynamic
     end for
     return r
 end function
+function stTrackCompatible(format_ as string) as boolean
+    s = lcase(format_) : codec = ""
+    for each pair in [["truehd|true hd|dolby audio - truehd", "truehd"], ["eac3|e-ac-3|dolby digital plus", "eac3"], ["dts", "dts"], ["ac3|ac-3|dolby digital", "ac3"], ["aac|advanced audio coding", "aac"]]
+        if hay(pair[0], s) then codec = pair[1] : exit for
+    end for
+    if codec = "" then return true
+    try
+        result = CreateObject("roDeviceInfo").canDecodeAudio({ codec: codec, channels: 2 })
+        if aa(result) <> invalid then return si(result.result)
+    catch e
+        return true
+    end try
+    return true
+end function
 function mejorAudio(l as object, prefiere as string, original as string) as dynamic
     m_ = []
     for each p in l
-        if not hay("coment|comment|audio ?desc|descrip", plano(p.nombre)) then m_.push(p)
+        if not hay("coment|comment|audio ?desc|descrip", plano(p.nombre)) and p.compatible <> false then m_.push(p)
     end for
+    if m_.count() = 0 then return invalid
+    if prefiere = "latino" or prefiere = "espana" then
+        q = mejorIdioma(m_, prefiere)
+        if q <> invalid then return q
+    end if
     es = mejorEspanol(m_, false) : orden = prefiere = "ingles" ? ["en", original, "es"] : prefiere = "original" ? [original, "en", "es"] : ["es", original, "en"]
     for each c in orden
         if c = "es" then
@@ -108,31 +127,26 @@ function mejorAudio(l as object, prefiere as string, original as string) as dyna
     end for
     return invalid
 end function
+function mejorIdioma(l as object, pref as string) as dynamic
+    choice = invalid : score = -1
+    for each p in l
+        lang = idioma(p) : name_ = plano(p.nombre)
+        if not hay("comment|coment|audio ?desc|descrip|forced|forzad", name_) then
+            if pref = "ingles" and lang = "en" then return p.id
+            if (pref = "latino" or pref = "espana") and lang = "es" then
+                region = deDonde(p) : rank = region = (pref = "latino" ? 2 : 0) ? 2 : region = 1 ? 1 : 0
+                if rank > score then choice = p.id : score = rank
+            end if
+        end if
+    end for
+    return choice
+end function
 ' La que se abre sola: primero el idioma y, en ese idioma, la mejor calidad. 4K Latino, 1080p Latino, 4K Inglés, 1080p Inglés. Si en Ajustes escogiste otro audio, el inglés va antes
 function mejorVersion(v as object, prefiere as string) as integer
-    elige = -1 : mejor = -1000 : latino = prefiere = "latino"
+    elige = -1 : mejor = -10000 : caps = stStreamCaps()
     for i = 0 to v.count() - 1
-        n = lcase(v[i].nombre) : voz = 1 : t = 0
-        if v[i].latino then
-            voz = latino ? 4 : 2
-        else if instr(1, n, "ingl") > 0 or instr(1, n, "english") > 0 then
-            voz = latino ? 3 : 4
-        else if instr(1, n, "varios") > 0 then
-            voz = latino ? 2 : 3
-        end if
-        if instr(1, n, "4k") > 0 or instr(1, n, "2160") > 0 then
-            t = 4
-        else if instr(1, n, "2k") > 0 or instr(1, n, "1440") > 0 then
-            t = 3
-        else if instr(1, n, "1080") > 0 then
-            t = 2
-        else if instr(1, n, "720") > 0 then
-            t = 1
-        end if
-        if v[i].duda = true then t = t - 100 ' se llama igual que otro título y el archivo no dice cuál es
-        if voz * 10 + t > mejor then
-            mejor = voz * 10 + t : elige = i
-        end if
+        score = stStreamScore(v[i], caps, prefiere)
+        if score > mejor then mejor = score : elige = i
     end for
     return elige
 end function

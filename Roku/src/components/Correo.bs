@@ -7,18 +7,19 @@ sub init()
     m.pil = pildoras(m.top, 460, 712) : m.mal = letrero(m.top, "", 460, 822, 28, "regular", "0xFF8F88FF", 1000, 2) : m.mal.horizAlign = "center" : n = letrero(m.top, "¿Todavía no tienes cuenta o se te olvidó la contraseña? Eso se arregla en luNO-eta de tu teléfono.", 460, 910, 26, "regular", SUAVE(), 1000, 2) : n.horizAlign = "center" : m.global.cuenta.observeFieldScoped("hecho", "hecho")
 end sub
 sub empieza()
+    m.legacy = m.top.config.legacy = true
     pinta()
 end sub
 sub pinta()
     puntos = "" : for i = 1 to len(m.clave) : puntos = puntos + "•" : end for
-    m.r[0].t.text = m.correo = "" ? "Tu correo" : m.correo : m.r[1].t.text = m.clave = "" ? "Tu contraseña" : m.ve ? m.clave : puntos
+    m.r[0].t.text = m.correo = "" ? lunTranslate("Tu correo") : m.correo : m.r[1].t.text = m.clave = "" ? lunTranslate("Tu contraseña") : m.ve ? m.clave : puntos
     for i = 0 to 1
         on = i = m.i : m.r[i].f.blendColor = on ? "0xFFFFFFFF" : "0xFFFFFF1F" : m.r[i].t.color = on ? TINTA() : (i = 0 ? m.correo : m.clave) = "" ? SUAVE() : "0xFFFFFFFF"
     end for
     ponPildoras(m.pil, [{ id: "entrar", texto: "Entrar", fuerte: true }, { id: "ver", texto: m.ve ? "Ocultar contraseña" : "Ver contraseña" }, { id: "qr", texto: "Usar el QR" }]) : m.pil.g.translation = [(1920 - m.pil.g.boundingRect().width) / 2, 712] : pintaPildoras(m.pil, m.i = 2)
 end sub
 sub escribe()
-    d = CreateObject("roSGNode", "StandardKeyboardDialog") : d.title = m.i = 0 ? "Tu correo" : "Tu contraseña" : d.keyboardDomain = m.i = 0 ? "email" : "password" : d.text = m.i = 0 ? m.correo : m.clave : d.buttons = ["Listo", "Cancelar"] : d.textEditBox.cursorPosition = len(d.text)
+    d = CreateObject("roSGNode", "StandardKeyboardDialog") : d.title = lunTranslate(m.i = 0 ? "Tu correo" : "Tu contraseña") : d.keyboardDomain = m.i = 0 ? "email" : "password" : d.text = m.i = 0 ? m.correo : m.clave : d.buttons = [lunTranslate("Listo"), lunTranslate("Cancelar")] : d.textEditBox.cursorPosition = len(d.text)
     if m.i = 1 and not m.ve then d.textEditBox.secureMode = true
     d.observeFieldScoped("buttonSelected", "escrito") : d.observeFieldScoped("wasClosed", "cerrado") : m.dialogo = d : m.top.getScene().dialog = d
 end sub
@@ -36,14 +37,14 @@ end sub
 sub entra()
     if m.ocupado then return
     if instr(1, m.correo, "@") = 0 or m.clave = "" then
-        m.mal.text = "Escribe tu correo y tu contraseña." : return
+        m.mal.text = lunTranslate("Escribe tu correo y tu contraseña.") : return
     end if
-    m.ocupado = true : m.mal.text = "Entrando…" : ordenar_({ f: "clave", correo: m.correo, clave: m.clave })
+    m.ocupado = true : m.mal.text = "Entrando…" : ordenar_({ f: m.legacy = true ? "clave" : "stremioClave", correo: m.correo, clave: m.clave })
 end sub
 sub hecho()
     if not m.ocupado then return
     m.ocupado = false : h = m.global.cuenta.hecho
-    if not h.bien then m.mal.text = h.texto
+    if not h.bien then m.mal.text = lunTranslate(tx(h.texto))
 end sub
 function tomaFoco() as boolean
     aquiFoco() : pinta() : return true

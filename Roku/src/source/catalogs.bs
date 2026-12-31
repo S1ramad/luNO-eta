@@ -1,0 +1,132 @@
+function stPlatforms() as object
+    return [
+        { nombre: "Netflix", aliases: ["netflix", "nf", "nfx"] }
+        { nombre: "Disney+", aliases: ["disney plus", "disney", "dis", "dnp"] }
+        { nombre: "HBO Max", aliases: ["hbo max", "hbo", "max", "hbm"] }
+        { nombre: "Prime Video", aliases: ["prime video", "amazon prime", "amazon", "prime", "amz", "amp"] }
+        { nombre: "Paramount+", aliases: ["paramount plus", "paramount", "par", "pmp"] }
+        { nombre: "ViX", aliases: ["vix"] }
+        { nombre: "Crunchyroll", aliases: ["crunchyroll", "cr"] }
+        { nombre: "Apple TV+", aliases: ["apple tv", "atv", "atp"] }
+    ]
+end function
+function stCatalogNorm(s as string) as string
+    s = lcase(s).replace("+", " plus ")
+    return " " + CreateObject("roRegex", "[^a-z0-9]+", "i").replaceAll(s, " ").trim() + " "
+end function
+function stCatalogPlatform(c as object) as string
+    name_ = stCatalogNorm(tx(c.name)) : parts = lcase(tx(c.id)).split(".")
+    token = parts[0]
+    if token = "mix" and parts.count() > 1 then token = parts[1]
+    token = token.split("-")[0]
+    for each p in stPlatforms()
+        for each a in p.aliases
+            if len(a) > 3 or a = "max" or a = "hbo" or a = "vix" then
+                if instr(1, name_, stCatalogNorm(a)) > 0 then return p.nombre
+            end if
+        end for
+    end for
+    for each p in stPlatforms()
+        for each a in p.aliases
+            if a = token then return p.nombre
+        end for
+    end for
+    return ""
+end function
+function stCatalogIndex(providers as object) as object
+    shelves = [{ nombre: NUEVO(), codigo: "", listas: [], catalogos: true }]
+    for each p in stPlatforms()
+        shelves.push({ nombre: p.nombre, codigo: "", listas: [], catalogos: true })
+    end for
+    videos = false : diagnostics = [] : home = []
+    for each p in providers
+        m = p.manifest : found = []
+        for each resource in li(m.resources)
+            if tx(resource) = "stream" or (aa(resource) <> invalid and tx(resource.name) = "stream") then videos = true
+        end for
+        for each c in li(m.catalogs)
+            if aa(c) <> invalid and tx(c.id) <> "" and tx(c.type) <> "" then
+                platform = stCatalogPlatform(c) : skip = false
+                for each e in li(c.extra)
+                    if si(e.isRequired) and tx(e.name) = "search" then skip = true
+                end for
+                if not skip and home.count() < 12 then
+                    home.push({ nombre: tx(c.name) = "" ? tx(c.id) : tx(c.name), id: tx(c.id), clase: tx(c.type), base: p.base, extra: li(c.extra) })
+                end if
+                if platform <> "" and not skip then
+                    for i = 1 to shelves.count() - 1
+                        if shelves[i].nombre = platform then
+                            row = { nombre: tx(c.name), id: tx(c.id), clase: tx(c.type), base: p.base, extra: li(c.extra) }
+                            if row.nombre = "" then row.nombre = row.id
+                            shelves[i].listas.push(row) : found.push(row.nombre) : exit for
+                        end if
+                    end for
+                end if
+            end if
+        end for
+        diagnostics.push({ nombre: tx(m.name), shelves: found })
+    end for
+    return { nombre: "Stremio", estantes: shelves, videos: videos, diagnostics: diagnostics, home: home, catalogos: true }
+end function
+function stSupports(man as object, resource as string, kind as string, id as string) as boolean
+    for each entry in li(man.resources)
+        name_ = tx(entry) : types_ = li(man.types) : prefixes = li(man.idPrefixes)
+        if aa(entry) <> invalid then
+            name_ = tx(entry.name)
+            if entry.types <> invalid then types_ = li(entry.types)
+            if entry.idPrefixes <> invalid then prefixes = li(entry.idPrefixes)
+        end if
+        if name_ = resource then
+            typeOk = types_.count() = 0 : prefixOk = prefixes.count() = 0
+            for each t in types_
+                if tx(t) = kind then typeOk = true
+            end for
+            for each p in prefixes
+                if left(id, len(tx(p))) = tx(p) then prefixOk = true
+            end for
+            if typeOk and prefixOk then return true
+        end if
+    end for
+    return false
+end function
+function stResourceBase(providers as object, resource as string, kind as string, id as string, fallback as string) as string
+    for each p in providers
+        if stSupports(p.manifest, resource, kind, id) then return p.base
+    end for
+    return fallback
+end function
+function stCatalogPath(id as string, kind as string, extras as object, skip as integer) as string
+    parts = []
+    for each e in extras
+        name_ = tx(e.name)
+        if name_ = "skip" and skip > 0 then
+            parts.push("skip=" + skip.toStr())
+        else if si(e.isRequired) and name_ <> "search" and name_ <> "skip"
+            opts = li(e.options)
+            if opts.count() > 0 then
+                value = tx(opts[0])
+                for each option_ in opts
+                    if lcase(tx(option_)) = "todo" or lcase(tx(option_)) = "all" then value = tx(option_)
+                end for
+                parts.push(esc(name_) + "=" + esc(value))
+            end if
+        end if
+    end for
+    return "/catalog/" + esc(kind) + "/" + esc(id) + (parts.count() > 0 ? "/" + junta(parts, "&") : "") + ".json"
+end function
+function stCatalogFetch(base as string, id as string, kind as string, extras as object, skip as integer) as dynamic
+    raw = addon(base, stCatalogPath(id, kind, extras, skip))
+    if fallo(raw) then return raw
+    result = []
+    for each m in li(raw.metas)
+        if aa(m) <> invalid then
+            x = {} : x.append(m)
+            if tx(x.type) <> "movie" and tx(x.type) <> "series" then
+                x.type = li(x.videos).count() > 0 ? "series" : "movie"
+            end if
+            t = titulo(x)
+            if t <> invalid then result.push(t)
+        end if
+    end for
+    return result
+end function

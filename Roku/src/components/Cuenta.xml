@@ -11,6 +11,10 @@
         <field id="hecho" type="assocarray" alwaysNotify="true" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/stremio.bs" />
+    <script type="text/brightscript" uri="pkg:/source/stremio_sync.bs" />
+    <script type="text/brightscript" uri="pkg:/source/catalogs.bs" />
+    <script type="text/brightscript" uri="pkg:/source/watched_bitfield.bs" />
     <script type="text/brightscript" uri="pkg:/source/curva.brs" />
     <script type="text/brightscript" uri="pkg:/source/cripto.brs" />
     <script type="text/brightscript" uri="Cuenta.bs" />

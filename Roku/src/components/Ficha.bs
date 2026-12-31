@@ -37,7 +37,8 @@ function cual() as dynamic
     if s.count() = 0 then return invalid
     primero = enTemporada(m.t, s[0])[0] : a = m.cuenta.avances : u = a = invalid ? invalid : a.titulos[m.t.id]
     if u = invalid or u.episodio = invalid then return primero
-    if not u.fin then return u.episodio
+    marks = stMarkMap(m.t, a.marcas)
+    if not u.fin and marks[u.episodio.id] <> true then return u.episodio
     n = despues(m.t, u.episodio)
     if n <> invalid and salio(n) then return n
     return u.episodio
@@ -121,10 +122,8 @@ sub avanza()
 end sub
 ' Escoger: el control se va a la sección de versiones. Nada se reproduce hasta que se escoge
 sub aVersiones()
-    if m.raiz.getChildCount() = 0 or m.raiz.getChild(0).clase <> "version" then return
-    m.lista.jumpToRowItem = [0, 0]
-    if m.zona = "cabeza" then
-        pintaPildoras(m.pil, false) : aLista()
+    if m.versiones.count() > 0 then
+        hacer({ que: "versiones", titulo: m.t, episodio: m.episodio, versiones: m.versiones, preferida: mejorVersion(m.versiones, m.cuenta.vista.audio) })
     end if
 end sub
 ' La que va marcada: la que escogiste o la que estabas viendo
@@ -137,13 +136,7 @@ function cualVersion() as integer
     return mia()
 end function
 sub filaVersiones()
-    if m.buscando then return
-    n = CreateObject("roSGNode", "ContentNode") : yo = cualVersion()
-    for i = 0 to m.versiones.count() - 1
-        x = m.versiones[i] : c = cosa(n, "version", x.nombre, "", { i: i }) : c.nota = x.duda ? "Puede ser otro título" : x.peso : c.puesta = i = yo
-    end for
-    ' El botón de buscar más va al final de la misma sección
-    c = cosa(n, "version", m.masBusca ? "Buscando…" : "Buscar más", "", { i: -1 }) : c.nota = m.masBusca ? "Unos 10 s" : m.aviso <> "" ? m.aviso : "Latino primero" : ponFila(1, "version", "", n)
+    ponFila(1, "version", "", invalid)
 end sub
 sub avisa()
     a = m.top.avisa
@@ -163,8 +156,10 @@ end sub
 sub episodios()
     if m.t.episodios.count() = 0 then return
     n = CreateObject("roSGNode", "ContentNode") : a = m.cuenta.avances : i = 0 : m.lugar = 0
+    marks = stMarkMap(m.t, a = invalid ? invalid : a.marcas)
     for each e in enTemporada(m.t, m.temporada)
         c = cosa(n, "ancho", e.nombre, foto(e.foto = "" ? m.t.fondo : e.foto, talla("ancho")), e) : c.nota = "Episodio " + e.numero.toStr() + (salio(e) ? "" : ", próximamente") : c.mas = e.texto : c.apagada = not salio(e)
+          if marks[e.id] = true then c.nota = c.nota + " · " + lunTranslate("Visto")
         p = a = invalid ? invalid : a.videos[e.id]
         if p <> invalid and p.p > 60 then c.avance = menor(1, p.p / p.d)
         if m.episodio <> invalid and m.episodio.id = e.id then m.lugar = i
@@ -203,10 +198,12 @@ sub botones()
         s = "Cargando…"
     end if
     l.push({ id: "ver", texto: s, icono: lista_ and yo >= 0 ? "play_arrow" : invalid, fuerte: lista_ and yo >= 0 })
+    if m.versiones.count() > 0 then l.push({ id: "versiones", texto: "Elegir versión" })
+    if m.cuenta.vista.stremio and video() <> "" then l.push({ id: "visto", texto: "Marcar como visto" })
     si_ = esGusto(m.previa.id) : l.push({ id: "corazon", texto: "", icono: si_ ? "favorite" : "favorite_border", rojo: si_ }) : ponPildoras(m.pil, l) : pintaPildoras(m.pil, m.zona = "cabeza" and m.top.isInFocusChain()) : m.gira.visible = lista_ and (m.sigue or m.llego <> v) : m.gira.translation = [136 + m.pil.g.boundingRect().width, 788]
 end sub
 sub reproduce(v as object)
-    m.sigue = false : m.escoge = false : hacer({ que: "reproducir", titulo: m.t, episodio: m.episodio, version: v })
+    m.sigue = false : m.escoge = false : hacer({ que: "reproducir", titulo: m.t, episodio: m.episodio, version: v, versiones: m.versiones })
 end sub
 sub principal()
     man = m.cuenta.manifiesto
@@ -294,6 +291,14 @@ function onKeyEvent(k as string, baja as boolean) as boolean
     r = teclaPildoras(m.pil, k)
     if r = "ver" then
         principal()
+    else if r = "versiones" then
+        aVersiones()
+    else if r = "visto" then
+        hacer({ que: "pregunta", titulo: "Estado de visto", texto: "Elige el estado de este video.", lineas: [
+            { t: "Marcar como visto", accion: { que: "orden", orden: { f: "stMark", titulo: m.t, video: video(), on: true } } }
+            { t: "Marcar como no visto", accion: { que: "orden", orden: { f: "stMark", titulo: m.t, video: video(), on: false } } }
+            { t: "Cancelar" }
+        ] })
     else if r = "corazon" then
         ordenar_({ f: "corazon", titulo: m.t = invalid ? m.previa : m.t }) : botones()
     end if

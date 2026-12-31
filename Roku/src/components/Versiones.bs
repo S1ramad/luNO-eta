@@ -1,0 +1,28 @@
+sub init()
+    m.top.focusable = true : m.title = letrero(m.top, "Elegir versión", 112, 96, 52, "bold")
+    m.list = m.top.createChild("Lista") : m.list.setFields({ translation: [112, 210], ancho: 1660, paso: 92, alto: 790, barras: true })
+    m.list.observeField("elegida", "elegida")
+end sub
+sub empieza()
+    c = m.top.config : rows = []
+    for i = 0 to c.versiones.count() - 1
+        v = c.versiones[i] : info = v.info : quality = junta(info.tags, " · ")
+        if info.provider <> "" then quality = info.provider + (quality = "" ? "" : "  ·  " + quality)
+        if quality = "" then quality = "Versión " + (i + 1).toStr()
+        right_ = junta(info.idiomas, " / ")
+        if v.peso <> "" then right_ = right_ + (right_ = "" ? "" : "  ·  ") + v.peso
+        rows.push({ id: i.toStr(), t: quality, v: right_, chica: info.pesado ? "Archivo pesado" : "", mal: info.pesado, puesta: i = c.preferida })
+    end for
+    m.list.lineas = rows
+    if c.preferida >= 0 then m.list.indice = c.preferida
+end sub
+sub elegida(e as object)
+    c = m.top.config : i = val(e.getData().id)
+    if i >= 0 and i < c.versiones.count() then hacer({ que: "reproducir", titulo: c.titulo, episodio: c.episodio, version: c.versiones[i], versiones: c.versiones })
+end sub
+function tomaFoco() as boolean
+    m.list.setFocus(true) : return true
+end function
+function vuelve() as boolean
+    return tomaFoco()
+end function

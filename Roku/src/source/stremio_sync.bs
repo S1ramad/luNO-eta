@@ -1,0 +1,112 @@
+' The remote item is copied as JSON so fields unknown to this client survive.
+function stClone(value as object) as object
+    return parseJson(formatJson(value))
+end function
+function stOrderedIds(videos as object) as object
+    rows = []
+    for each v in videos
+        if tx(v.id) <> "" then
+            s = v.seriesInfo <> invalid ? v.seriesInfo : v.series_info <> invalid ? v.series_info : v
+            season = s.season = invalid ? -1 : int(nm(s.season))
+            episode = s.episode = invalid ? -1 : int(nm(s.episode))
+            date_ = tx(v.released)
+            rows.push({ id: tx(v.id), s: season, e: episode, d: date_, i: rows.count() })
+        end if
+    end for
+    ' Stable insertion sort for season 0 specials and missing dates.
+    for i = 1 to rows.count() - 1
+        j = i
+        while j > 0
+            a = rows[j - 1] : b = rows[j]
+            before = a.s < b.s or (a.s = b.s and (a.e < b.e or (a.e = b.e and a.d <= b.d)))
+            if before then exit while
+            rows[j - 1] = b : rows[j] = a : j = j - 1
+        end while
+    end for
+    ids = [] : for each r in rows : ids.push(r.id) : end for
+    return ids
+end function
+function stApply(original as dynamic, op as object, ids as object) as object
+    t = op.titulo : at = op.fecha
+    if original = invalid then
+        item = { _id: t.id, type: t.tipo, name: t.nombre, poster: t.poster, removed: true, temp: true, _ctime: at,
+            state: { lastWatched: invalid, timeWatched: 0, timeOffset: 0, overallTimeWatched: 0, timesWatched: 0, flaggedWatched: 0, duration: 0, video_id: invalid, watched: invalid, noNotif: false } }
+    else
+        item = stClone(original)
+    end if
+    if item.state = invalid then throw "Invalid library state"
+    state = item.state
+    if op.kind = "like" then
+        item.removed = not op.on : item.temp = not op.on
+    else
+        if op.kind = "mark" then
+            if t.tipo = "movie" then
+                state["flaggedWatched"] = op.on ? 1 : 0
+            else
+                field = watchedParse(tx(state.watched), ids) : watchedSet(field, op.video, op.on) : state.watched = watchedSerialize(field)
+            end if
+            if state.video_id = op.video then state["timeOffset"] = 0
+            if op.on then state["lastWatched"] = at
+        else
+            state.video_id = op.video : state.duration = int(op.dura * 1000 + 0.5)
+            state["timeOffset"] = op.fin ? 0 : int(op.posicion * 1000 + 0.5)
+            state["timeWatched"] = int(op.elapsed * 1000 + 0.5)
+            state["overallTimeWatched"] = nm(state["overallTimeWatched"]) + int(op.delta * 1000 + 0.5)
+            state["lastWatched"] = at
+            if op.fin then
+                if t.tipo = "movie" then
+                    state["flaggedWatched"] = 1
+                else
+                    field = watchedParse(tx(state.watched), ids) : watchedSet(field, op.video, true) : state.watched = watchedSerialize(field)
+                end if
+            end if
+        end if
+    end if
+    item._mtime = at : return item
+end function
+function stProject(items as object) as object
+    likes = {} : progress = {} : marks = {}
+    for each key in items
+        item = items[key]
+        t = titulo({ id: item._id, type: item.type, name: item.name, poster: item.poster, background: item.background })
+        if t <> invalid and item.state <> invalid then
+            s = item.state : date_ = fecha(item._mtime)
+            marks[t.id] = { movie: nm(s.flaggedWatched) > 0, watched: tx(s.watched) }
+            if date_ = "" then date_ = ahora()
+            if not si(item.removed) then likes[t.id] = { titulo: t, agregado: date_, fecha: date_, borrado: false }
+            if si(item.removed) and not si(item.temp) then continue for
+            videoId = tx(s.video_id)
+            if videoId = "" and t.tipo = "movie" then videoId = t.id
+            duration = nm(s.duration) / 1000 : position_ = nm(s.timeOffset) / 1000
+            if t.tipo = "movie" and nm(s.flaggedWatched) > 0 and position_ = 0 then position_ = duration
+            if videoId <> "" and duration > 0 then
+                ep = invalid
+                if t.tipo = "series" then
+                    p = videoId.split(":")
+                    if p.count() >= 3 then ep = { id: videoId, temporada: int(val(p[p.count() - 2])), numero: int(val(p[p.count() - 1])), nombre: "Episodio " + p[p.count() - 1], texto: "", foto: "", sale: "" }
+                end if
+                progress[videoId] = { video: videoId, titulo: t, episodio: ep, posicion: position_, dura: duration, fecha: date_, borrado: false, archivo: "" }
+            end if
+        end if
+    end for
+    return { likes: likes, progress: progress, marks: marks }
+end function
+function stMarkMap(t as object, marks as dynamic) as object
+    result = {}
+    if marks = invalid or marks[t.id] = invalid then return result
+    mark = marks[t.id]
+    if t.tipo = "movie" then
+        result[t.id] = si(mark.movie) : return result
+    end if
+    videos = []
+    for each e in t.episodios
+        videos.push({ id: e.id, season: e.temporada, episode: e.numero, released: e.sale })
+    end for
+    try
+        ids = stOrderedIds(videos) : field = watchedParse(tx(mark.watched), ids)
+        for each id in ids : result[id] = watchedGet(field, id) : end for
+    catch e
+        ' Unknown anchors are never rewritten or displayed as watched.
+    end try
+    return result
+end function

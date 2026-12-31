@@ -1,0 +1,90 @@
+' Network requests run from SceneGraph Tasks only. Never log URLs or credentials.
+function stApi(method as string, body = invalid as dynamic) as object
+    cfg = CreateObject("roRegistrySection", "luneta") : base = cfg.exists("stApiBase") ? cfg.read("stApiBase") : "https://api.strem.io/api/"
+    return stApiAt(base, method, body)
+end function
+function stApiAt(base as string, method as string, body = invalid as dynamic) as object
+    if right(base, 1) <> "/" then base = base + "/"
+    opts = body = invalid ? { espera: 20000 } : { metodo: "POST", cuerpo: formatJson(body), espera: 20000, cabeceras: { "Content-Type": "application/json" } }
+    return stEnvelope(red(base + method, opts))
+end function
+function stLink(method as string, code = "" as string) as object
+    cfg = CreateObject("roRegistrySection", "luneta") : base = cfg.exists("stLinkBase") ? cfg.read("stLinkBase") : "https://link.stremio.com/api/v2/"
+    return stLinkAt(base, method, code)
+end function
+function stLinkAt(base as string, method as string, code = "" as string) as object
+    if right(base, 1) <> "/" then base = base + "/"
+    url = base + method + "?type=" + (method = "create" ? "Create" : "Read")
+    if code <> "" then url = url + "&code=" + esc(code)
+    return stEnvelope(red(url, { espera: 20000 }))
+end function
+function stEnvelope(response as object) as object
+    if response.codigo < 200 or response.codigo >= 300 then return { ok: false, kind: "network" }
+    data = aa(leer(response.texto))
+    if data = invalid then return { ok: false, kind: "data" }
+    if data.error <> invalid then return { ok: false, kind: "api" }
+    if not data.doesExist("result") then return { ok: false, kind: "data" }
+    return { ok: true, result: data.result }
+end function
+function stUser(key as string) as object
+    return stApi("getUser", { type: "GetUser", authKey: key })
+end function
+function stAddons(key as string) as object
+    return stApi("addonCollectionGet", { type: "AddonCollectionGet", authKey: key, update: false })
+end function
+function stMeta(key as string) as object
+    return stApi("datastoreMeta", { authKey: key, collection: "libraryItem" })
+end function
+function stGet(key as string, ids as object) as object
+    return stApi("datastoreGet", { authKey: key, collection: "libraryItem", ids: ids, all: false })
+end function
+function stPut(key as string, changes as object) as object
+    return stApi("datastorePut", { authKey: key, collection: "libraryItem", changes: changes })
+end function
+' Roku limits the entire application registry to 32 KB. Keep each bank below
+' 10 KB, and fail visibly before writing if the pending queue cannot fit.
+function stStoreRead(section as string) as dynamic
+    r = CreateObject("roRegistrySection", section)
+    if not r.exists("bank") then return invalid
+    bank = r.read("bank")
+    if bank <> "a" and bank <> "b" then return invalid
+    if not r.exists(bank + "n") then return invalid
+    count_ = val(r.read(bank + "n"))
+    if count_ < 1 or count_ > 4 then return invalid
+    text_ = ""
+    for i = 0 to count_ - 1
+        k = bank + i.toStr()
+        if not r.exists(k) then return invalid
+        text_ = text_ + r.read(k)
+    end for
+    bytes = CreateObject("roByteArray") : bytes.fromBase64String(text_)
+    return leer(bytes.toAsciiString())
+end function
+function stStoreWrite(section as string, value as object) as boolean
+    bytes = CreateObject("roByteArray") : bytes.fromAsciiString(formatJson(value)) : text_ = bytes.toBase64String()
+    if len(text_) > 9600 then return false
+    r = CreateObject("roRegistrySection", section) : old = r.exists("bank") ? r.read("bank") : ""
+    bank = old = "a" ? "b" : "a" : count_ = int((len(text_) + 2999) / 3000)
+    for i = 0 to 3
+        k = bank + i.toStr()
+        if i < count_ then
+            if not r.write(k, mid(text_, i * 3000 + 1, 3000)) then return false
+        else
+            r.delete(k)
+        end if
+    end for
+    if not r.write(bank + "n", count_.toStr()) then return false
+    if not r.flush() then return false
+    if not r.write("bank", bank) then return false
+    if not r.flush() then return false
+    if old = "a" or old = "b" then
+        for i = 0 to 3 : r.delete(old + i.toStr()) : end for
+        r.delete(old + "n") : r.flush()
+    end if
+    return true
+end function
+sub stClearSection(section as string)
+    r = CreateObject("roRegistrySection", section)
+    for each k in r.getKeyList() : r.delete(k) : end for
+    r.flush()
+end sub

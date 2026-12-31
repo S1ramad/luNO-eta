@@ -10,7 +10,10 @@
     </interface>
     <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
     <script type="text/brightscript" uri="pkg:/source/dibujo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/i18n.bs" />
     <script type="text/brightscript" uri="pkg:/source/pistas.bs" />
+    <script type="text/brightscript" uri="pkg:/source/stremio_sync.bs" />
+    <script type="text/brightscript" uri="pkg:/source/watched_bitfield.bs" />
     <script type="text/brightscript" uri="pkg:/source/cosas.bs" />
     <script type="text/brightscript" uri="pkg:/source/filas.bs" />
     <script type="text/brightscript" uri="Ficha.bs" />

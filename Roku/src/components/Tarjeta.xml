@@ -7,5 +7,6 @@
     </interface>
     <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
     <script type="text/brightscript" uri="pkg:/source/dibujo.bs" />
+    <script type="text/brightscript" uri="pkg:/source/i18n.bs" />
     <script type="text/brightscript" uri="Tarjeta.bs" />
 </component>

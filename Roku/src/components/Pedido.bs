@@ -12,7 +12,12 @@ end sub
 sub atiende(q as object)
     f = q.f : base = q.base = invalid ? FABRICA() : q.base : r = { bien: true }
     if f = "lista" then
-        l = catalogo(base, q.id, q.clase = invalid ? "Todo" : q.clase, q.saltar = invalid ? 0 : q.saltar, q.completa = true ? 1000 : q.top = true ? 10 : q.fuera <> invalid ? 32 : 20) : hubo = fallo(l) ? 0 : l.count()
+        if q.extra <> invalid then
+            l = stCatalogFetch(base, q.id, q.clase, q.extra, q.saltar = invalid ? 0 : q.saltar)
+        else
+            l = catalogo(base, q.id, q.clase = invalid ? "Todo" : q.clase, q.saltar = invalid ? 0 : q.saltar, q.completa = true ? 1000 : q.top = true ? 10 : q.fuera <> invalid ? 32 : 20)
+        end if
+        hubo = fallo(l) ? 0 : l.count()
         ' Lo que ya salió en otra fila no se repite en esta, salvo que se quede casi vacía
         if hubo > 0 and q.fuera <> invalid then
             n = []
@@ -78,7 +83,10 @@ sub atiende(q as object)
     else if f = "portada" then
         ' Los más vistos, uno y uno, con su ficha completa para tener logotipo y sinopsis
         l = []
-        if q.id = invalid then
+        if q.extra <> invalid then
+            l = stCatalogFetch(base, q.id, q.clase, q.extra, 0)
+            if fallo(l) then r = l : l = []
+        else if q.id = invalid then
             a = catalogo(base, lista("movie", "top"), "Todo", 0, 10) : b = catalogo(base, lista("series", "top"), "Todo", 0, 10) : r = fallo(a) ? a : fallo(b) ? b : r
             if not fallo(r) then l = alterna(a, b)
         else
@@ -93,6 +101,7 @@ sub atiende(q as object)
             r.titulos = o
         end if
     else if f = "ficha" then
+        if m.global.stProviders <> invalid then base = stResourceBase(m.global.stProviders, "meta", q.tipo, q.id, base)
         o = addon(base, "/meta/" + q.tipo + "/" + esc(q.id) + ".json") : r = fallo(o) ? o : r
         if not fallo(o) then
             t = titulo(o.meta)
@@ -101,6 +110,29 @@ sub atiende(q as object)
             if t = invalid then r = problema("servidor", "El addon no encontró esto (404).") else r.titulo = t
         end if
     else if f = "versiones" then
+        if m.global.stProviders <> invalid and m.global.stProviders.count() > 0 then
+            r.versiones = [] : seen = {} : attempted = false : lastError = invalid
+            for each provider in m.global.stProviders
+                if stSupports(provider.manifest, "stream", q.tipo, q.id) then
+                    attempted = true
+                    response = addonLee(red(provider.base + "/stream/" + q.tipo + "/" + esc(q.id) + ".json", { espera: 15000 }))
+                    if fallo(response) then
+                        lastError = response
+                    else
+                        for each stream in li(response.streams)
+                            ver = versionDe(stream)
+                            if ver <> invalid and not seen.doesExist(ver.url) then
+                                seen[ver.url] = true : r.versiones.push(ver)
+                            end if
+                        end for
+                    end if
+                end if
+            end for
+            if attempted then
+                if r.versiones.count() = 0 and lastError <> invalid then r = lastError
+                m.top.sale = r : m.top.libre = true : return
+            end if
+        end if
         ' luneta=1: solo archivos de ese título, no de otro que se llame igual. archivo: el que se estaba viendo. mas: la búsqueda larga
         o = addon(base, "/stream/" + q.tipo + "/" + esc(q.id) + ".json?luneta=1" + (q.mas = true ? "&mas=1" : "") + (tx(q.archivo) = "" ? "" : "&mismo=" + esc(q.archivo))) : r = fallo(o) ? o : r
         if not fallo(o) then
