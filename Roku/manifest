@@ -1,8 +1,8 @@
 title=luNO-eta
 subtitle=Películas y series
 major_version=0
-minor_version=9
-build_version=7
+minor_version=1
+build_version=0
 mm_icon_focus_fhd=pkg:/imagenes/icono_fhd.png
 mm_icon_focus_hd=pkg:/imagenes/icono_hd.png
 splash_screen_fhd=pkg:/imagenes/inicio.png

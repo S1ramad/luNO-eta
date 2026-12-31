@@ -1,1 +1,7 @@
-{ "rootDir": "src", "files": ["source/**/*", "components/**/*"], "stagingDir": "salida/app", "createPackage": false, "sourceMap": false, "diagnosticFilters": ["LINT1001"] }
+{
+  "rootDir": "src",
+  "files": ["source/**/*", "components/**/*"],
+  "stagingDir": "salida/app",
+  "createPackage": false,
+  "sourceMap": false
+}
