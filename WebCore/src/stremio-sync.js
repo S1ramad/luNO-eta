@@ -1,6 +1,7 @@
 import { StremioAPI, cloneLibraryItem } from "./stremio.js";
 import { WatchedBitfield, stremioVideoOrder } from "./watched-bitfield.js";
 import { preview } from "./preview.js";
+import { addonURLs } from "./catalogs.js";
 
 const copy = x => JSON.parse(JSON.stringify(x));
 const iso = n => new Date(n).toISOString();
@@ -33,7 +34,11 @@ export function applyOperation(original, op) {
       timesWatched: 0, flaggedWatched: 0, duration: 0, video_id: null, watched: null, noNotif: false },
   };
   const s = item.state;
-  if (op.kind === "clear") {
+  if (op.kind === "library") {
+    item.removed = !op.liked; item.temp = !op.liked;
+  } else if (op.kind === "historyClear") {
+    s.lastWatched = null;
+  } else if (op.kind === "clear") {
     if (s.video_id === op.videoID) s.timeOffset = 0;
   } else if (op.kind === "mark") {
     if (t.kind === "movie") s.flaggedWatched = op.watched ? 1 : 0;
@@ -98,13 +103,13 @@ export function projectProgress(record) {
  * before navigation or shutdown. Network work is serialized per instance and,
  * where available, across browser tabs with Web Locks. */
 export class StremioSync {
-  constructor({ credentials, storage = localStorage, api = null, changed = () => {}, now = Date.now, locks = globalThis.navigator?.locks } = {}) {
+  constructor({ credentials, storage = localStorage, api = null, changed = () => {}, addonsChanged = () => {}, now = Date.now, locks = globalThis.navigator?.locks } = {}) {
     this.scope = preview?.stremioMock ? "mock:" : "";
     this.credentials = { get: p => credentials.get(this.scope + p), set: (p, v) => credentials.set(this.scope + p, v) };
     this.storage = storage; this.api = api || new StremioAPI(preview?.stremioMock ? {
       apiBase: preview.base + "/api/", linkBase: preview.base + "/link/api/v2/",
     } : {});
-    this.changed = changed; this.now = now; this.locks = locks;
+    this.changed = changed; this.addonsChanged = addonsChanged; this.now = now; this.locks = locks;
     this.profile = null; this.session = null; this.error = null; this.busy = false;
     this.generation = 0; this.chain = Promise.resolve();
     globalThis.addEventListener?.("online", () => this.sync());
@@ -135,18 +140,31 @@ export class StremioSync {
       try { projected[op.title.id] = applyOperation(projected[op.title.id], op); }
       catch { this.error = "No se pudo reconciliar el historial de episodios. Revisa los metadatos antes de reintentar."; }
     }
+    const likes = {}, history = [];
+    for (const item of Object.values(projected)) {
+      const title = r.titles[item._id] || { id: item._id, kind: item.type, name: item.name,
+        poster: item.poster || null, background: null, logo: null, overview: null, year: null,
+        rating: null, runtime: null, genres: [], cast: [], episodes: [], platforms: [], original: null };
+      const updated = stamp(item._mtime), added = stamp(item._ctime) || updated;
+      if (!item.removed) likes[item._id] = { title, added, updated, deleted: false };
+      const started = stamp(item.state.lastWatched);
+      if (started) history.push({ id: item._id, videoID: item.state.video_id || item._id, title,
+        episode: title.episodes?.find(e => e.id === item.state.video_id) || null,
+        started, seconds: (Number(item.state.timeWatched) || 0) / 1000, device: "Stremio" });
+    }
     return { email: this.session.email, lastSync: r.lastSync, pending: r.pending.length,
-      busy: this.busy, error: this.error, progress: projectProgress({ ...r, items: projected }) };
+      busy: this.busy, error: this.error, addonsError: this.addonsError || null, likes, history: history.sort((a, b) => b.started - a.started),
+      progress: projectProgress({ ...r, items: projected }) };
   }
   notify() { this.changed(this.view()); }
   async activate(profile) {
     const gen = ++this.generation; this.profile = profile || null; this.session = null; this.error = null; this.busy = false;
-    this.changed(null);
+    this.addonsError = null; this.changed(null); this.addonsChanged([]);
     if (!profile) return;
     try {
       const s = await this.credentials.get(profile);
       if (gen !== this.generation) return;
-      this.session = s; this.notify();
+      this.session = s; this.addonsChanged(s?.addons || []); this.notify();
       if (s) this.sync();
     } catch (e) { if (gen === this.generation) { this.error = e.message; this.changed(null); } }
   }
@@ -175,7 +193,7 @@ export class StremioSync {
   }
   async unlink() {
     const p = this.profile, s = this.session; if (!p) return;
-    ++this.generation; this.session = null; this.busy = false; this.error = null; this.changed(null);
+    ++this.generation; this.session = null; this.busy = false; this.error = null; this.changed(null); this.addonsChanged([]);
     await this.credentials.set(p, null);
     this.storage.removeItem(this.key(p));
     if (s) await this.api.logout(s.authKey).catch(() => {});
@@ -216,6 +234,8 @@ export class StremioSync {
     applyOperation(item, { kind: "mark", title, videoID, watched, at: this.now() });
     return this.enqueue({ kind: "mark", title, videoID, watched });
   }
+  setLibrary(title, liked) { return this.enqueue({ kind: "library", title, liked }); }
+  clearHistory(title) { return this.enqueue({ kind: "historyClear", title }); }
   isWatched(title, videoID) {
     if (!this.profile || !this.session) return false;
     const r = this.read(this.profile); let item = r.items[title.id];
@@ -259,6 +279,18 @@ export class StremioSync {
     const user = await this.api.getUser(s.authKey);
     if (!active()) return;
     if (user._id !== s.userId) throw new Error("La cuenta de Stremio cambió. Desvincula y vuelve a conectar.");
+    // Import is read-only and must never interrupt playback synchronization.
+    try {
+      const urls = addonURLs(await this.api.addonCollectionGet(s.authKey));
+      if (!active()) return;
+      this.addonsError = null;
+      if (JSON.stringify(urls) !== JSON.stringify(s.addons || [])) {
+        const next = { ...s, addons: urls };
+        await this.credentials.set(p, next);
+        if (!active()) return;
+        this.session = next; this.addonsChanged(urls);
+      }
+    } catch { if (active()) this.addonsError = "No se pudieron actualizar los addons de Stremio. Se conservan los anteriores."; }
     const meta = new Map(await this.api.datastoreMeta(s.authKey));
     if (!active()) return;
     let r = this.read(p);

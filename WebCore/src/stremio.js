@@ -99,6 +99,14 @@ export class StremioAPI {
     return this.request(new URL("logout", this.api), { type: "Logout", authKey });
   }
 
+  /** Installed addon descriptors include private transport URLs. */
+  async addonCollectionGet(authKey) {
+    const r = await this.request(new URL("addonCollectionGet", this.api),
+      { type: "AddonCollectionGet", authKey, update: false });
+    if (!object(r) || !Array.isArray(r.addons)) throw invalid();
+    return r.addons;
+  }
+
   /** @param {string} authKey @returns {Promise<ItemMetadata[]>} */
   async datastoreMeta(authKey) {
     const r = await this.request(new URL("datastoreMeta", this.api), { authKey, collection: "libraryItem" });

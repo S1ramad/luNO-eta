@@ -4,16 +4,20 @@ import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Field, Icon, Modal, PageContext, Password, Pill, Round, ShelfMark, app, useTask } from "../../Windows/ui/kit.jsx";
 import { Actor, AllGenres, AllOf, Catalogs, Detail, History, Home, MyList, OneGenre, Platform, Search, Tastes } from "../../Windows/ui/paginas.jsx";
-import { LinkForm, Profiles, Settings, SignIn as AccountSignIn } from "../../Windows/ui/cuenta.jsx";
+import { LinkForm, Profiles, Settings } from "../../Windows/ui/cuenta.jsx";
+import { Entry } from "../../Windows/ui/entrada.jsx";
 import { PlayerScreen } from "../../Windows/ui/reproductor.jsx";
-import { Addon } from "../../WebCore/src/nucleo.js";
+import { Addon, Standard } from "../../WebCore/src/nucleo.js";
 import { ALONE, APPLE, Store, TOUCH } from "./puente.js";
 import { EYE, Scanner } from "./qr.jsx";
 import "./motor.js";
 import "./carro.js";
 
 // A la página el addon le manda solo archivos que un navegador puede leer
-const get = Addon.prototype.get; Addon.prototype.get = function (path) { if (!path.startsWith("/stream/")) return get.call(this, path); Links.base = this.base; return get.call(this, path + "&web=1"); };
+const get = Addon.prototype.get; Addon.prototype.get = function (path) {
+  if (!path.startsWith("/stream/") || Standard.configure) return get.call(this, path);
+  Links.base = this.base; return get.call(this, path + "&web=1");
+};
 
 const SCREENS = { inicio: Home, buscar: Search, generos: AllGenres, catalogos: Catalogs, lista: MyList, historial: History, plataforma: Platform, ficha: Detail, actor: Actor, genero: OneGenre, todo: AllOf, gustos: Tastes };
 const TABS = [["inicio", "Inicio", "home"], ["catalogos", "Catálogos", "grid_view"], ["lista", "Mi lista", "favorite"], ["buscar", "Buscar", "search"]];
@@ -80,7 +84,7 @@ let nav = null, owner = null;
 function Root() {
   const [, tick] = useState(0); useEffect(() => app.watch(() => tick(n => n + 1)), []); const s = app.stage, who = s + (app.profile ? app.profile.id : "") + app.day; if (owner !== who) { owner = who; nav = new Nav(); } const r = app.playing;
   useLayoutEffect(() => { document.documentElement.classList.toggle("watching", !!r); }, [!!r]);
-  return s === "entrar" ? <AccountSignIn /> : s === "perfiles" ? <Profiles /> : <><Shell key={who} nav={nav} hidden={!!r} />{r && <PlayerScreen key={r.videoID + r.version.url} request={r} />}</>;
+  return s === "entrar" ? <Entry /> : s === "perfiles" ? <Profiles /> : <><Shell key={who} nav={nav} hidden={!!r} />{r && <PlayerScreen key={r.videoID + r.version.url} request={r} />}</>;
 }
 
 document.documentElement.classList.toggle("dedo", TOUCH); document.documentElement.classList.toggle("sola", ALONE);

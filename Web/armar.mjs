@@ -16,5 +16,6 @@ cpSync(tv + "/node_modules/hls.js/dist/hls.light.min.js", out + "/hls.js"); // A
 writeFileSync(out + "/cuadros.js", readFileSync(tv + "/herramientas/cuadro.js", "utf8") + "\n" + readFileSync(tv + "/src/cuadros.js", "utf8"));
 // Con la huella en el nombre, al publicar una versión nueva nadie se queda con la vieja
 const mark = f => createHash("sha256").update(readFileSync(out + "/" + f)).digest("hex").slice(0, 10);
-writeFileSync(out + "/index.html", readFileSync(here + "/ui/index.html", "utf8").replace("luneta.css", "luneta.css?" + mark("luneta.css")).replace("luneta.js", "luneta.js?" + mark("luneta.js")));
+cpSync(tv + "/config.js", out + "/config.js");
+writeFileSync(out + "/index.html", readFileSync(here + "/ui/index.html", "utf8").replace("luneta.css", "luneta.css?" + mark("luneta.css")).replace("luneta.js", "luneta.js?" + mark("luneta.js")).replace('<script src="luneta.js', '<script src="config.js"></script><script src="luneta.js'));
 console.log("listo", readFileSync(out + "/luneta.js").length);

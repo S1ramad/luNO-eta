@@ -121,6 +121,16 @@ class Window : Form {
     void Heard(Dictionary<string, object> m) {
         string S(string k) => m.TryGetValue(k, out var x) ? x as string : null; bool B(string k) => m.TryGetValue(k, out var x) && x is bool b && b; double N(string k) => m.TryGetValue(k, out var x) && x != null ? Convert.ToDouble(x) : 0;
         switch (S("que")) {
+            case "openRelease":
+                var tag = S("tag");
+                if (tag != null && System.Text.RegularExpressions.Regex.IsMatch(tag, @"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$"))
+                    Process.Start(new ProcessStartInfo("https://github.com/S1ramad/luNO-eta/releases/tag/" + tag) { UseShellExecute = true });
+                break;
+            case "openStremioLink":
+                var address = S("url");
+                if (Uri.TryCreate(address, UriKind.Absolute, out var link) && link.Scheme == "https" && link.Host == "link.stremio.com")
+                    Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true });
+                break;
             case "stremioVault":
                 var profile = S("profile"); var ok = Guid.TryParse(profile, out _); object value = null;
                 if (ok) try {

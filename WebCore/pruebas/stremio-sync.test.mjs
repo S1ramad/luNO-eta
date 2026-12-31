@@ -93,6 +93,24 @@ test("offline queue survives restart, rebases on remote changes and isolates pro
   assert.deepEqual(await api.datastoreGet(b.authKey, [], true), []);
 });
 
+test("direct library and addon imports stay isolated from plaintext cache", async () => {
+  await control("reset");
+  const s = await api.login("test@stremio.local", "test-password"), credentials = vault(), storage = memory();
+  await credentials.set("one", { authKey: s.authKey, email: s.user.email, userId: s.user._id });
+  const transport = Object.create(api);
+  transport.addonCollectionGet = async () => [{ transportUrl: "https://example.org/private-token/manifest.json" }];
+  let imported = [];
+  const sync = new StremioSync({ api: transport, credentials, storage, locks: null, addonsChanged: urls => { imported = urls; } });
+  await sync.activate("one"); await settle(sync);
+  assert.equal(imported.length, 1);
+  assert.equal((await credentials.get("one")).addons[0], imported[0]);
+  sync.setLibrary(movie, true); await settle(sync);
+  assert.ok(sync.view().likes[movie.id]);
+  assert.ok(!storage.getItem(sync.key("one")).includes("private-token"));
+  sync.setLibrary(movie, false); await settle(sync);
+  assert.equal(sync.view().likes[movie.id], undefined);
+});
+
 test("storage failures are surfaced without claiming a checkpoint was saved", async () => {
   await control("reset");
   const s = await api.login("test@stremio.local", "test-password"), credentials = vault(), storage = memory();

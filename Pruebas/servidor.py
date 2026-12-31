@@ -94,6 +94,11 @@ def stremio(method, body):
         return 200, error("Session invalid", 2)
     if method == "getUser":
         return 200, result({"_id": uid(email), "email": email})
+    if method == "addonCollectionGet":
+        return 200, result({"addons": [
+            {"transportUrl": "https://v3-cinemeta.strem.io/manifest.json", "manifest": {"name": "Cinemeta"}},
+            {"transportUrl": "https://torrentio.example/config/manifest.json", "manifest": {"name": "Torrentio"}}
+        ]})
     if method == "logout":
         del STREMIO["sessions"][body["authKey"]]
         return 200, result({"success": True})

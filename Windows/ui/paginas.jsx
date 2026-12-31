@@ -9,10 +9,10 @@ const BIG = screen.width * devicePixelRatio > 1500 ? "original" : "w1280";
 /** Pasa sola cada 10 segundos; se detiene mientras el mouse está encima de los botones. Con el dedo, el mouse o el trackpad se jala de lado y la que viene se va viendo. */
 function Hero({ titles, name }) {
   const p = usePage(), [n, setN] = useKept("portada", 0), [full, setFull] = useKept("fichas", {}), active = useActive(), [hold, setHold] = useState(false), many = titles.length, i = many ? n % many : 0, now = titles[i], [layers, setLayers] = useState([]), [pull, setPull] = useState(null), run = active && !hold && !pull, box = useRef(null), calm = useRef(null), live = useRef({});
-  const at = k => titles[(k + many) % many], turn = d => setN((i + d + many) % many), paint = t => ({ id: t.id, url: sized(t.background || t.poster, BIG) });
+  const at = k => titles[(k + many) % many], turn = d => setN((i + d + many) % many), paint = t => ({ id: t.id, url: sized(full[t.id]?.background || t.background || t.poster, BIG) });
   useWork(async on => { if (!now || !active) return; for (const t of [now, at(i + 1), at(i - 1)]) if (!p.kept.fichas[t.id]) try { const f = await app.addon.details(t.kind, t.id); if (!on()) return; setFull({ ...p.kept.fichas, [t.id]: f }); } catch (e) { /* se queda con lo básico */ } }, [now && now.id, active]);
   useEffect(() => { if (many < 2 || !run) return; const t = setTimeout(() => setN(i + 1), 10000); return () => clearTimeout(t); }, [i, many, run]);
-  useEffect(() => { if (!now) return; if (calm.current !== now.id) calm.current = null; setLayers(l => l.filter(x => x.id !== now.id).slice(-1).concat(paint(now))); const t = setTimeout(() => setLayers(l => l.slice(-1)), 1200); return () => clearTimeout(t); }, [now && now.id]);
+  useEffect(() => { if (!now) return; if (calm.current !== now.id) calm.current = null; setLayers(l => l.filter(x => x.id !== now.id).slice(-1).concat(paint(now))); const t = setTimeout(() => setLayers(l => l.slice(-1)), 1200); return () => clearTimeout(t); }, [now && now.id, now && full[now.id]?.background]);
   // Las de los lados ya bajadas, para que no aparezcan a medias
   useEffect(() => { if (many < 2 || !active) return; const t = setTimeout(() => { for (const x of [at(i + 1), at(i - 1)]) new Image().src = paint(x).url; }, 900); return () => clearTimeout(t); }, [now && now.id, active]);
   live.current = { many, turn, land: step => { calm.current = at(i + step).id; turn(step); } };
@@ -54,7 +54,7 @@ export function Home() {
   const used = useMemo(() => new Used(), []), rest = useMemo(() => { used.keep("parati", mine.mixed.slice(0, 24)); return homeRows(mine, used); }, [mine, app.moreSeries, app.library.liked.length]);
   return <>{problem && !heroes.length ? <div class="gone"><Problem text={problem} retry={() => again(round + 1)} /></div> : <Hero titles={heroes} />}<ContinueRow />
     {mine.mixed.length ? <TitleRow name="Para ti" l={mine.mixed} tastes={!!app.profile} /> : app.forYouReady && app.profile ? <section class="invite"><h2>Para ti</h2><p>Escoge algunos títulos que te gusten y aquí aparecen recomendaciones para ti.</p><Pill text="Escoger lo que me gusta" icon="add" onClick={() => p.nav.push({ to: "gustos" })} /></section> : null}
-    {(app.moreSeries ? ["series", "movie"] : ["movie", "series"]).map(k => <CatalogRow key={k} name={k === "movie" ? "Top 10 películas en México hoy" : "Top 10 series en México hoy"} c={lun(k, "top")} ranked />)}{rest}</>;
+    {(app.moreSeries ? ["series", "movie"] : ["movie", "series"]).map(k => <CatalogRow key={k} name={Standard.configure ? (k === "movie" ? "Top 10 películas populares" : "Top 10 series populares") : (k === "movie" ? "Top 10 películas en México hoy" : "Top 10 series en México hoy")} c={lun(k, "top")} ranked />)}{rest}</>;
 }
 /** Una fila que sale de lo que ves y una general, y así. Las generales cambian de lugar cada día. */
 function homeRows(mine, used) {
@@ -68,7 +68,7 @@ function homeRows(mine, used) {
 /** Igual que Inicio, pero solo con lo de aquí. */
 export function Platform({ shelf: s }) {
   const [heroes, setHeroes] = useKept("heroes", []), [pool, setPool] = useKept("todo", []), [mine, setMine] = useKept("mio", NOTHING), [problem, setProblem] = useState(null), [round, again] = useState(0), code = s.isNewest ? null : s.code, used = useMemo(() => new Used(), []); useEffect(() => { app.learnPlatforms(); }, []);
-  useWork(async on => { if (pool.length) return; setProblem(null); try { const last = s.lists[s.lists.length - 1][1], l = await app.titles(last); if (!on()) return; setHeroes(l.filter(t => t.background).slice(0, 10));
+  useWork(async on => { if (pool.length) return; setProblem(null); try { const last = s.lists[s.lists.length - 1][1], l = await app.titles(last); if (!on()) return; setHeroes(l.slice(0, 10));
       const more = []; if (!code) for (const n of [40, 80]) try { more.push(...await app.addon.titles(last, n)); } catch (e) { /* con lo que haya */ }
       const m = await app.titles(s.lists[0][1]); if (on()) setPool(unique(more.concat(m, l), t => t.id)); } catch (e) { if (on() && !heroes.length) setProblem(e.message); } }, [round]);
   useWork(async on => { if (code) { const f = await app.forYouOn(code); if (on()) { used.keep("parati", f.mixed.slice(0, 16)); setMine(f); } } }, [app.library.liked.length]);
@@ -77,13 +77,15 @@ export function Platform({ shelf: s }) {
   for (const [n, c] of s.lists) add(n, c);
   if (code) { const l = [["Novedades en películas", "movie", "nuevo"], ["Novedades en series", "series", "nuevo"], ["Películas aclamadas por la crítica", "movie", "crit"], ["Series aclamadas por la crítica", "series", "crit"]].map(([name, k, w]) => ({ name, catalog: lun(k, w, "todo", code) })); categories(app.forYou.taste, app.day, code).forEach((r, i) => l.splice(Math.min(i * 2, l.length), 0, r)); for (const r of l) add(r.name, r.catalog, { least: 5, used }); }
   else for (const [n, l] of [["Películas", pool.filter(t => t.kind === "movie")], ["Series", pool.filter(t => t.kind === "series")], ["Mejor calificadas", pool.filter(t => t.rating >= 7.5 && t.rating < 10).sort((a, b) => b.rating - a.rating)]]) if (l.length >= 4) rows.push(<TitleRow key={n} name={n} l={l.slice(0, 30)} />);
-  return <>{problem ? <div class="gone"><h1 class="page">{s.name}</h1><Problem text={problem} retry={() => again(round + 1)} /></div> : <Hero titles={heroes} name={s.name} />}<ContinueRow only={x => app.platforms(x.title).includes(s.code) || pool.some(t => t.id === x.title.id)} />{rows}</>;
+  return <>{problem ? <div class="gone"><h1 class="page">{s.name}</h1><Problem text={problem} retry={() => again(round + 1)} /></div> : <Hero titles={heroes} name={s.name} />}{s.available === false && <p class="note">Tu colección no incluye un catálogo específico de esta plataforma. Se muestran títulos populares generales. Puedes añadir un catálogo en Ajustes.</p>}<ContinueRow only={x => app.platforms(x.title).includes(s.code) || pool.some(t => t.id === x.title.id)} />{rows}</>;
 }
 
 /** Todas las plataformas, con tres portadas de cada una. */
 export function Catalogs() {
   const p = usePage(), shelves = (app.manifest && app.manifest.shelves) || []; useEffect(() => { app.loadCovers(shelves); }, [shelves.length, app.day]);
-  return <div class="pad aurora"><h1 class="page">Catálogos</h1>{app.manifestError && <Problem text={app.manifestError} retry={() => app.loadManifest(true)} />}<div class="tiles">{shelves.map(s => <Tile key={s.name} s={s} open={() => p.nav.go({ to: "plataforma", shelf: s })} />)}</div></div>;
+  const catalogs = Standard.configure ? app.manifest?.catalogs || [] : [];
+  return <div class="pad aurora"><h1 class="page">Catálogos</h1>{app.manifestError && <Problem text={app.manifestError} retry={() => app.loadManifest(true)} />}<div class="tiles">{shelves.map(s => <Tile key={s.name} s={s} open={() => p.nav.go({ to: "plataforma", shelf: s })} />)}</div>
+    {catalogs.map(c => <CatalogRow key={c.id} name={c.sourceName + " · " + c.name} c={c} />)}</div>;
 }
 /** Una escena de lo más visto ahí hoy, con el color de la plataforma subiendo desde abajo. */
 function Tile({ s, open }) {
@@ -188,8 +190,9 @@ export function History() {
   const p = usePage(), [l, set] = useKept("lista", null), [more, setMore] = useKept("mas", true), [problem, setProblem] = useState(null), [busy, setBusy] = useState(false);
   const load = async before => { setBusy(true); setProblem(null); try { const r = await app.history(before); set((before ? p.kept.lista : []).concat(r)); setMore(r.length === 100); } catch (e) { setProblem(e.message); } setBusy(false); };
   useEffect(() => { load(); }, []); const days = []; for (const w of l || []) { const d = new Date(w.started).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); if (!days.length || days[days.length - 1][0] !== d) days.push([d, []]); days[days.length - 1][1].push(w); }
-  const remove = async w => { try { await app.cloud.deleteHistory(app.profile.id, w.id); set(p.kept.lista.filter(x => x.id !== w.id)); } catch (e) { setProblem(e.message); } };
-  const clear = () => p.nav.ask({ title: "¿Borrar todo el historial de este perfil?", text: "Seguir viendo y Mi lista no cambian.", items: [{ text: "Borrar todo", danger: true, go: async () => { try { await app.cloud.deleteHistory(app.profile.id); set([]); } catch (e) { setProblem(e.message); } } }] });
+  useEffect(() => { if (app.direct) load(); }, [app.stremioState?.history]);
+  const remove = async w => { try { if (app.direct) app.stremio.clearHistory(w.title); else await app.cloud.deleteHistory(app.profile.id, w.id); set(p.kept.lista.filter(x => x.id !== w.id)); } catch (e) { setProblem(e.message); } };
+  const clear = () => p.nav.ask({ title: "¿Borrar todo el historial de este perfil?", text: "Seguir viendo y Mi lista no cambian.", items: [{ text: "Borrar todo", danger: true, go: async () => { try { if (app.direct) for (const w of app.stremioState?.history || []) app.stremio.clearHistory(w.title); else await app.cloud.deleteHistory(app.profile.id); set([]); } catch (e) { setProblem(e.message); } } }] });
   return <div class="pad narrow"><div class="top"><h1 class="page">Historial</h1>{l && l.length > 0 && <Pill text="Borrar todo" onClick={clear} />}</div>{problem && <Problem text={problem} retry={() => load()} />}{l && !l.length && !problem && <p class="soft">Lo que veas a partir de ahora aparece aquí con su fecha y hora.</p>}{!l && !problem && <Spinner />}
     {days.map(([d, items]) => <div class="day" key={d}><h3>{d}</h3>{items.map(w => <div class="seen" key={w.id}><button type="button" onClick={() => p.nav.push({ to: "ficha", title: w.title })}><div class="art"><Photo url={sized(w.title.poster, "w154")} /></div><div><strong>{w.title.name}</strong>{w.episode && <small>{Episode.code(w.episode)}, {w.episode.name}</small>}<small>{new Date(w.started).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" })}, {Math.max(1, Math.round(w.seconds / 60))} min{w.device && " en " + w.device}</small></div></button><Round icon="close" label="Borrar del historial" size={18} onClick={() => remove(w)} /></div>)}</div>)}
     {l && l.length > 0 && more && <div class="foot"><Pill text="Ver más" busy={busy} onClick={() => load(l[l.length - 1].started)} /></div>}</div>;

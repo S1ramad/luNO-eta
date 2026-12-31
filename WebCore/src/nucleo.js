@@ -4,6 +4,7 @@ import { ChaCha20Poly1305 } from "@stablelib/chacha20poly1305";
 import { HKDF } from "@stablelib/hkdf";
 import { SHA256 } from "@stablelib/sha256";
 import { preview } from "./preview.js";
+import { catalogProvider } from "./catalogs.js";
 
 /** Un problema que se le puede contar a la persona. what: offline, signedOut, blocked, qrExpired, server, data. */
 export class Trouble extends Error { constructor(what, message, detail = "") { super(message); this.what = what; this.detail = detail; } }
@@ -159,7 +160,7 @@ export class Addon {
   }
 }
 /** El que trae la app de fábrica: catálogos y fichas, sin claves. */
-export const Standard = new Addon(preview?.base || "https://tu-addon.example.com");
+export const Standard = preview?.stremioMock ? new Addon(preview.base) : catalogProvider(Addon, Title, Version, zip, lun);
 export const NOTHING = { movies: [], series: [], mixed: [], because: [], taste: [] };
 
 // Entrar con el teléfono
@@ -201,8 +202,10 @@ export const Profile = {
   of: o => text(o.id) && { id: o.id, name: text(o.name) || "", color: num(o.color) || 0, tastes: each(o.tastes, Title.of), avatar: o.avatar && typeof o.avatar === "object" ? o.avatar : null, photo: /^data:image\/jpeg;base64,/.test(text(o.photo) || "") ? o.photo : null },
   json: p => ({ id: p.id, name: p.name, color: p.color, tastes: p.tastes.map(Title.json), avatar: p.avatar, photo: p.photo || null }),
 };
-export const HOME = preview?.base || "https://tu-proyecto.supabase.co";
-const KEY = "sb_publishable_TU_CLAVE";
+const config = globalThis.LUNETA_CONFIG || {};
+export const HOME = preview?.base || config.supabaseUrl || "https://tu-proyecto.supabase.co";
+const KEY = config.supabaseKey || (preview ? "local" : "sb_publishable_TU_CLAVE");
+export const cloudConfigured = !!preview || /^https:\/\/.+/.test(config.supabaseUrl || "") && !!config.supabaseKey;
 const query = l => l.length ? "?" + l.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&") : "";
 /** Para las versiones con teclado, que agregan más llamadas (Windows/ui/cuentas.js). */
 export const HELP = { query, list, parse, num, text };
@@ -261,6 +264,15 @@ export class Cloud {
   }
   async push(c, profile) { await this.upsert("likes", "profile_id,title_id", c.likes.map(x => Like.json(x, profile))); await this.upsert("progress", "profile_id,video_id", c.progress.map(x => Progress.json(x, profile))); }
   add(w, profile) { return this.upsert("history", "id", w.map(x => Watch.json(x, profile))); }
+  async history(profile, before) {
+    const q = [["select", "*"], ["profile_id", "eq." + profile], ["order", "started_at.desc"], ["limit", "100"]];
+    if (before) q.push(["started_at", "lt." + Times.write(before)]);
+    return each(await this.rows("rest/v1/history", q), Watch.of);
+  }
+  async deleteHistory(profile, id) {
+    const q = [["profile_id", "eq." + profile]]; if (id) q.push(["id", "eq." + id]);
+    await this.call("DELETE", "rest/v1/history", { q });
+  }
   async upsert(table, keys, rows) {
     const send = l => this.call("POST", "rest/v1/" + table, { q: [["on_conflict", keys]], body: l, prefer: "resolution=merge-duplicates,return=minimal" });
     for (let i = 0; i < rows.length; i += 100) { const part = rows.slice(i, i + 100);

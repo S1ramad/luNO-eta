@@ -115,6 +115,7 @@ class Engine {
   send() { if (this.far !== "cast") return; if (Cast.on && !this.tv) { this.home = false; this.lend(); } else { const had = !!this.tv; Cast.ask().then(() => { if (!had && Cast.on && !this.tv && !this.stop.signal.aborted) { this.home = false; this.lend(); } }).catch(() => {}); } }
   /** El mismo video ya convertido (HLS), con el audio que está puesto. Lo da Real-Debrid, a través del addon. */
   async convert(sub) {
+    if (!Links.base) throw new Mal("Esta versión no ofrece conversión para la TV.");
     const k = this.known, r = await fetch(Links.base + "/luneta/tv", { method: "POST", body: JSON.stringify({ url: this.source, real: this.straight || "", audio: k ? Math.max(0, k.audio.indexOf(this.sound)) : 0, sub: k && sub ? k.text.indexOf(sub) : -1 }), signal: this.stop.signal }), o = r.ok ? await r.json() : {};
     if (!o.url) throw new Mal(o.error === "fuera" ? "Esto solo funciona desde tu casa." : "No se pudo convertir esta versión. Prueba con otra."); return o;
   }

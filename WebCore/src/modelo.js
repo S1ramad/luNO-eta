@@ -1,4 +1,4 @@
-import { Addon, Cloud, Library, NOTHING, Profile, Progress, Standard, Ticket, Times, Title, Trouble, lun, uuid, zip } from "./nucleo.js";
+import { Addon, Cloud, Library, NOTHING, Profile, Progress, Standard, Ticket, Times, Title, Trouble, cloudConfigured, lun, uuid, zip } from "./nucleo.js";
 import { KIND, Secret, Store, system, Credentials } from "./platform.js";
 import { StremioSync } from "./stremio-sync.js";
 export const VERSION = "0.1.0-alpha";
@@ -6,6 +6,8 @@ export const VERSION = "0.1.0-alpha";
 const json = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 const session = s => { const o = s && json(s); return o && o.access && o.refresh ? o : null; };
 const pause = ms => new Promise(r => setTimeout(r, ms));
+export const DIRECT_PROFILE = "00000000-0000-4000-8000-000000000001";
+const CATALOG_PROFILE = "00000000-0000-4000-8000-000000000002";
 
 /** Todo el estado de la app. Quien quiera enterarse de un cambio se apunta con watch. */
 export class AppModel {
@@ -16,34 +18,83 @@ export class AppModel {
     // Al abrir siempre se pregunta quién está viendo; el de la última vez queda señalado
     this.profiles = (json(Store.get("perfiles")) || []).map(Profile.of).filter(Boolean); this.profile = null; this.last = (json(Store.get("perfil")) || {}).id || null; this.left = 0;
     this.library = s ? new Library() : Library.of(Store.get("biblioteca")); this.speech = Store.get("audio") || "latino";
-    this.manifest = null; this.manifestError = null; this.forYou = NOTHING; this.forYouReady = false; this.notice = null; this.syncProblem = null; this.playing = null; this.addon = Standard; this.source = "standard";
+    this.manifest = null; this.manifestError = null; this.forYou = NOTHING; this.forYouReady = false; this.notice = null; this.syncProblem = null; this.playing = null; this.addon = Standard; this.source = "standard"; this.covers = {};
     this.cloud = new Cloud(s, n => { Secret.set("sesion", n ? JSON.stringify(n) : null); if (!n) setTimeout(() => this.closed(), 0); }); this.pickAddon();
     this.stremioState = null;
-    this.stremio = new StremioSync({ credentials: Credentials, changed: state => this.put({ stremioState: state }) });
+    this.direct = false; this.imported = []; this.customCatalog = null;
+    this.stremio = new StremioSync({ credentials: Credentials, changed: state => this.put({ stremioState: state }),
+      addonsChanged: urls => { this.imported = urls; this.configureCatalogs(); } });
+    Credentials.get(CATALOG_PROFILE).then(v => { this.customCatalog = v?.url || null; this.configureCatalogs(); }).catch(() => {});
+    const saved = json(Store.get("directProfile"));
+    if (saved && !s) {
+      this.direct = true; this.profile = { id: DIRECT_PROFILE, name: saved.name || "Stremio", color: 0, tastes: [], avatar: null, photo: null };
+      this.stremio.activate(DIRECT_PROFILE).then(() => {
+        if (!this.stremio.session && this.direct) { this.direct = false; this.put({ profile: null }); Store.set("directProfile", null); }
+      });
+    }
   }
   get library() {
-    return this.stremioState ? this._library.copy({ watched: this.stremioState.progress }) : this._library;
+    return this.stremioState ? this._library.copy({ watched: this.stremioState.progress,
+      ...(this.direct ? { likes: this.stremioState.likes } : {}) }) : this._library;
   }
   set library(value) { this._library = value; }
   watch(f) { this.watchers.add(f); return () => this.watchers.delete(f); }
   /** Cambia algo y avisa una sola vez por cuadro. */
   put(o) { Object.assign(this, o); if (!this.told) { this.told = true; Promise.resolve().then(() => { this.told = false; for (const f of Array.from(this.watchers)) f(); }); } }
-  get stage() { return this.email === null && !this.guest ? "entrar" : this.email !== null && !this.profile ? "perfiles" : "app"; }
+  get stage() { return this.direct && this.profile ? "app" : this.email === null && !this.guest ? "entrar" : this.email !== null && !this.profile ? "perfiles" : "app"; }
+  get cloudConfigured() { return cloudConfigured; }
+  configureCatalogs() {
+    if (!Standard.configure || !Standard.configure(this.imported || [], this.customCatalog || Secret.get("addon") || Secret.get("compartido"))) return;
+    this.lists = {}; this.platformRows = {}; this.lastTaste = null;
+    if (this.addon === Standard) { this.put({ manifest: null, manifestError: null, forYou: NOTHING, forYouReady: false }); this.loadManifest(); }
+  }
+  async setCatalog(value) {
+    const url = value ? Addon.of(value) : null;
+    if (value && !url) throw new Error("Escribe una URL de manifest válida.");
+    await Credentials.set(CATALOG_PROFILE, url ? { url: url.base } : null);
+    this.customCatalog = url?.base || null; this.configureCatalogs();
+  }
+  async connect(value) {
+    if (this.direct || this.cloudConfigured === false) return this.setCatalog(value);
+    const a = Addon.of(value); if (!a) throw new Error("Escribe una URL de addon válida.");
+    if (this.email !== null) await this.cloud.saveAddon(a.base);
+    Secret.set("addon", a.base); Store.set("addonDeCuenta", this.email ? "1" : null);
+    this.pickAddon(); this.configureCatalogs(); await this.loadManifest(true);
+  }
+  async enterDirect(authKey, user) {
+    await this.stremio.activate(DIRECT_PROFILE);
+    await this.stremio.attach(DIRECT_PROFILE, this.stremio.generation, authKey, user);
+    const name = user.email || "Stremio";
+    Store.set("directProfile", JSON.stringify({ name })); Store.set("sinCuenta", null);
+    this.put({ direct: true, guest: false, profile: { id: DIRECT_PROFILE, name, color: 0, tastes: [], avatar: null, photo: null },
+      library: new Library(), notice: null });
+    this.pickAddon(); this.loadManifest();
+  }
+  async directLogin(email, password) {
+    const s = await this.stremio.api.login(email.trim(), password);
+    await this.enterDirect(s.authKey, s.user);
+  }
+  async directClaim(code) {
+    const key = await this.stremio.api.claimLink(code);
+    if (!key) return false;
+    await this.enterDirect(key, await this.stremio.api.getUser(key)); return true;
+  }
   get today() { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); }
 
   // Addon
 
   pickAddon() {
-    const read = k => { const l = Secret.get(k); return l ? Addon.of(l) : null; }, own = read("addon"), shared = read("compartido"), old = this.addon, a = own || shared || Standard;
+    const read = k => { const l = Secret.get(k); return l ? Addon.of(l) : null; }, own = read("addon"), shared = read("compartido"), old = this.addon, a = Standard.configure ? Standard : own || shared || Standard;
     this.put({ source: own ? "own" : shared ? "shared" : "standard" }); if (a.base !== old.base) { this.lists = {}; this.put({ addon: a, manifest: null, manifestError: null }); }
   }
   async disconnect() {
+    if (this.direct) return this.setCatalog(null);
     if (this.email !== null) try { await this.cloud.saveAddon(null); } catch (e) { return this.put({ notice: "No se pudo quitar el link de tu cuenta. " + e.message }); }
     Store.set("addonDeCuenta", null); Secret.set("addon", null); this.pickAddon(); this.loadManifest();
   }
   async loadManifest(force = false) {
-    if (this.manifest && !force) return; const a = this.addon; this.put({ manifestError: null });
-    try { const m = await a.manifest(); if (a === this.addon) this.put({ manifest: m }); } catch (e) { if (a === this.addon) this.put({ manifestError: e.message }); }
+    if (this.manifest && !force) return; const a = this.addon, ticket = this.manifestTicket = (this.manifestTicket || 0) + 1; this.put({ manifestError: null });
+    try { const m = await a.manifest(); if (a === this.addon && ticket === this.manifestTicket) this.put({ manifest: m }); } catch (e) { if (a === this.addon && ticket === this.manifestTicket) this.put({ manifestError: e.message }); }
   }
   async loadShared() {
     let l; try { l = await this.cloud.addons(); } catch (e) { return; } // sin conexión se queda como estaba
@@ -57,7 +108,7 @@ export class AppModel {
   /** Guarda tu link en tu cuenta. Si no se pudo, se queda aquí y se intenta la próxima vez. */
   async keepAddon(link) { if (this.email === null) return; try { await this.cloud.saveAddon(link); Store.set("addonDeCuenta", "1"); } catch (e) { Store.set("addonDeCuenta", null); } }
   /** Las listas de géneros y categorías siempre salen del addon de fábrica. */
-  sourceOf(c) { return c.id.startsWith("lun.") ? Standard : this.addon; }
+  sourceOf(c) { return c.id.startsWith("lun.") || c.provider !== undefined ? Standard : this.addon; }
   async titles(c) { const k = c.id; if (this.lists[k]) return this.lists[k]; const l = await this.sourceOf(c).titles(c); if (l.length) this.lists[k] = l; return l; }
   cached(c) { return this.lists[c.id] || null; }
   /** Al volver otro día, las listas se piden de nuevo e Inicio se arma con lo de hoy. */
@@ -68,10 +119,19 @@ export class AppModel {
     if (now()) return; const used = Object.values(this.art).filter(x => x.day === d).map(x => x.id), good = l.filter(x => x.background && !used.includes(x.id)).slice(0, 5), t = good[d % good.length]; if (!t) return;
     this.art = { ...this.art, [g.id]: { image: t.background, id: t.id, day: d } }; Store.set("fondosGeneros", JSON.stringify(this.art)); this.put({});
   }
+  async loadCovers(shelves) {
+    await Promise.all(shelves.map(async s => {
+      if (this.covers[s.name]?.day === this.day || s.available === false) return;
+      try {
+        const titles = await this.titles(s.lists[0][1]), t = titles.find(x => x.background) || titles[0];
+        if (t) { this.covers = { ...this.covers, [s.name]: { title: t.name, image: t.background || t.poster, day: this.day } }; this.put({}); }
+      } catch { /* Keep the platform tile available without artwork. */ }
+    }));
+  }
   /** La portada pasa por lo mejor de "Para ti"; sin gustos todavía, por lo más visto. Cada día empieza en otro título. */
   async heroes() {
     for (let i = 0; i < 75 && !this.forYouReady; i++) await pause(80);
-    let l = this.forYou.mixed.slice(0, 12).filter(t => t.background); if (l.length < 4) { const [m, s] = await Promise.all([this.titles(lun("movie", "top")), this.titles(lun("series", "top"))]); l = zip(m, s).filter(t => t.background); }
+    let l = this.forYou.mixed.slice(0, 12); if (l.length < 4) { const [m, s] = await Promise.all([this.titles(lun("movie", "top")), this.titles(lun("series", "top"))]); l = zip(m, s); }
     l = l.slice(0, 10); const n = l.length ? this.day % l.length : 0; return l.slice(n).concat(l.slice(0, n));
   }
   /** De qué plataforma es lo que dejaste a medias, cuando el guardado no lo dice. */
@@ -85,7 +145,7 @@ export class AppModel {
   async loadForYou() {
     const s = this.library.signals(this.tastes), known = this.library.known(this.tastes), key = s.map(x => x.id + Math.trunc(x.weight * 4)).join("") + "|" + known.length, who = this.profile;
     if (key === this.lastTaste) return; this.lastTaste = key;
-    if (!s.some(x => x.weight > 0)) { this.platformRows = {}; return this.put({ forYou: NOTHING, forYouReady: true }); }
+    if (!s.some(x => x.weight > 0) && !Standard.configure) { this.platformRows = {}; return this.put({ forYou: NOTHING, forYouReady: true }); }
     try { const f = await Standard.forYou(s, known); if (who !== this.profile) return; this.platformRows = {}; this.put({ forYou: f, forYouReady: true }); } catch (e) { this.lastTaste = null; this.put({ forYouReady: true }); } // se queda lo que había
   }
   async forYouOn(platform) {
@@ -103,7 +163,10 @@ export class AppModel {
 
   // Mi lista y progreso
 
-  toggleLike(t) { this.change(2000, l => l.toggleLike(t)); }
+  toggleLike(t) {
+    if (this.direct && this.stremioState) return this.stremio.setLibrary(t, !this.library.isLiked(t.id));
+    this.change(2000, l => l.toggleLike(t));
+  }
   save(p) { if (this.stremioState) return; this.change(30000, l => l.save(p)); }
   playback(p, elapsed, delta, finished = false) {
     if (!this.stremioState) return this.save(p);
@@ -161,6 +224,11 @@ export class AppModel {
     this.put({ email: null, profile: null, profiles: [], library: Library.of(Store.get("biblioteca")), forYou: NOTHING, forYouReady: false, syncProblem: null });
   }
   async signOut(force) {
+    if (this.direct) {
+      if (!force && this.stremioState?.pending) { await this.stremio.sync(); if (this.stremioState?.pending) return false; }
+      await this.stremio.unlink(); this.stremio.activate(null); Store.set("directProfile", null);
+      this.put({ direct: false, profile: null, library: new Library(), forYou: NOTHING }); return true;
+    }
     const pending = () => this.profiles.some(p => this.stremio.read(p.id).pending.length);
     if (!force && (this._library.hasPending || pending())) {
       await this.sync(); await this.stremio.sync();
@@ -210,6 +278,10 @@ export class AppModel {
     } catch (e) { if (!(e instanceof Trouble)) console.warn("sincronizar", e.name); this.put({ syncProblem: e.message }); } finally { this.syncing = false; if (this.again) { this.again = false; this.plan(0); } }
   }
 
+  async history(before) {
+    if (this.direct) return (this.stremioState?.history || []).filter(w => !before || w.started < before).slice(0, 100);
+    return this.cloud.history(this.profile.id, before);
+  }
   prefer(s) { Store.set("audio", s); this.put({ speech: s }); }
   get captions() { return !Store.get("subtitulosApagados"); } set captions(v) { Store.set("subtitulosApagados", v ? null : "1"); }
   get captionSize() { return Number(Store.get("tamanoSubtitulos")) || 26; } set captionSize(v) { Store.set("tamanoSubtitulos", String(v)); this.put({}); }

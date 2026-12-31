@@ -49,15 +49,13 @@ try {
       "e.dispatchEvent(new Event('input',{bubbles:true}));})()");
   };
   await send("Page.navigate", { url: "http://127.0.0.1:17020/" });
-  await click("Iniciar sesión"); await fill("input[type=email]", "kevin@prueba.mx"); await fill("input[type=password]", "una-clave-larga");
-  await click("Entrar"); await click("Agregar"); await fill('input[placeholder="Nombre"]', "Prueba");
-  await click("Crear perfil"); await click("Prueba");
+  await fill("input[type=email]", "test@stremio.local"); await fill("input[type=password]", "test-password");
+  await click("Entrar con Stremio");
   await poll(() => evaluate("!!document.querySelector('[aria-label=\"Tu perfil y ajustes\"]')"));
   await evaluate("document.querySelector('[aria-label=\"Tu perfil y ajustes\"]').click()");
-  await click("Ajustes"); await fill("input[placeholder=\"Correo de Stremio\"]", "test@stremio.local");
-  await fill('input[aria-label="Contraseña de Stremio"]', "test-password"); await click("Vincular Stremio");
-  try { await poll(() => evaluate("document.body.innerText.includes('Cuenta vinculada')")); }
-  catch { throw new Error("Link failed: " + (await evaluate("document.body.innerText")).slice(-1800)); }
+  await click("Ajustes");
+  try { await poll(() => evaluate("document.body.innerText.includes('Cuenta Stremio')")); }
+  catch { throw new Error("Login failed: " + (await evaluate("document.body.innerText")).slice(-1800)); }
   assert.equal(await evaluate("document.body.innerText.includes('test@stremio.local')"), true);
   await click("Sincronizar ahora");
   await evaluate("document.querySelector('[role=dialog] button[aria-label=\"Cerrar\"]').click()");
@@ -71,7 +69,7 @@ try {
   await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Ver en 1080p')).click()");
   try { await poll(() => evaluate("Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>0)")); }
   catch { throw new Error("Playback: " + await evaluate("JSON.stringify({text:document.body.innerText.slice(-1200),videos:Array.from(document.querySelectorAll('video')).map(v=>({src:v.currentSrc,error:v.error?.message,ready:v.readyState}))})")); }
-  console.log("Preview login, profile, Stremio linking, watched toggle and playback passed.");
+  console.log("Direct Stremio login, profile, watched toggle and playback passed.");
 } finally {
   socket?.close(); edge?.kill(); preview.stdin.end();
   await Promise.race([new Promise(r => preview.once("exit", r)), delay(3000)]);

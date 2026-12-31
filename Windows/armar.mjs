@@ -9,7 +9,8 @@ rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true 
 const bridge = { name: "puente", setup(b) { b.onResolve({ filter: /^\.\/platform\.js$/ }, () => ({ path: here + "/ui/puente.js" })); } };
 await build({ entryPoints: [here + "/ui/luneta.jsx"], bundle: true, minify: true, target: ["chrome111"], format: "iife", outfile: out + "/luneta.js", jsx: "automatic", jsxImportSource: "preact", nodePaths: [tv + "/node_modules"], plugins: [bridge], legalComments: "none", define: { "process.env.NODE_ENV": '"production"' }, logLevel: "warning" });
 await build({ entryPoints: [here + "/ui/luneta.css"], bundle: true, minify: true, external: ["*.ttf"], outfile: out + "/luneta.css", logLevel: "warning" });
-cpSync(here + "/ui/index.html", out + "/index.html");
+cpSync(tv + "/config.js", out + "/config.js");
+writeFileSync(out + "/index.html", readFileSync(here + "/ui/index.html", "utf8").replace('<script src="luneta.js', '<script src="config.js"></script><script src="luneta.js'));
 // El que saca las imágenes de la vista previa corre aparte, en un solo archivo
 writeFileSync(out + "/cuadros.js", readFileSync(tv + "/herramientas/cuadro.js", "utf8") + "\n" + readFileSync(tv + "/src/cuadros.js", "utf8"));
 console.log("listo", readFileSync(out + "/luneta.js").length);
