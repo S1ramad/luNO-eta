@@ -23,3 +23,21 @@ export const Secret = {
   get: k => W ? kept[k] || null : Store.get("s." + k),
   set(k, v) { kept[k] = v || null; if (W) Host.tell("llave", { k, v: v || null }); else Store.set("s." + k, v); },
 };
+import { browserCredentials } from "../../WebCore/src/secure-store.js";
+let serial = 0;
+export const Credentials = W ? {
+  async request(action, profile, value) {
+    const id = ++serial;
+    return new Promise((resolve, reject) => {
+      const off = Host.on("stremioVault", o => {
+        if (o.id !== id) return;
+        clearTimeout(timer); off();
+        if (o.ok) resolve(o.value || null); else reject(new Error("No se pudo acceder al almacén seguro."));
+      });
+      const timer = setTimeout(() => { off(); reject(new Error("El almacén seguro no respondió.")); }, 10000);
+      Host.tell("stremioVault", { id, action, profile, value: value || null });
+    });
+  },
+  async get(profile) { const v = await this.request("get", profile); return v ? JSON.parse(v) : null; },
+  set(profile, value) { return this.request("set", profile, value ? JSON.stringify(value) : null); },
+} : browserCredentials;

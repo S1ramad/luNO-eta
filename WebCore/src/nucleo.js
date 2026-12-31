@@ -3,6 +3,7 @@ import { generateKeyPairFromSeed, sharedKey } from "@stablelib/x25519";
 import { ChaCha20Poly1305 } from "@stablelib/chacha20poly1305";
 import { HKDF } from "@stablelib/hkdf";
 import { SHA256 } from "@stablelib/sha256";
+import { preview } from "./preview.js";
 
 /** Un problema que se le puede contar a la persona. what: offline, signedOut, blocked, qrExpired, server, data. */
 export class Trouble extends Error { constructor(what, message, detail = "") { super(message); this.what = what; this.detail = detail; } }
@@ -158,7 +159,7 @@ export class Addon {
   }
 }
 /** El que trae la app de fábrica: catálogos y fichas, sin claves. */
-export const Standard = new Addon("https://tu-addon.example.com");
+export const Standard = new Addon(preview?.base || "https://tu-addon.example.com");
 export const NOTHING = { movies: [], series: [], mixed: [], because: [], taste: [] };
 
 // Entrar con el teléfono
@@ -200,7 +201,7 @@ export const Profile = {
   of: o => text(o.id) && { id: o.id, name: text(o.name) || "", color: num(o.color) || 0, tastes: each(o.tastes, Title.of), avatar: o.avatar && typeof o.avatar === "object" ? o.avatar : null, photo: /^data:image\/jpeg;base64,/.test(text(o.photo) || "") ? o.photo : null },
   json: p => ({ id: p.id, name: p.name, color: p.color, tastes: p.tastes.map(Title.json), avatar: p.avatar, photo: p.photo || null }),
 };
-export const HOME = "https://tu-proyecto.supabase.co";
+export const HOME = preview?.base || "https://tu-proyecto.supabase.co";
 const KEY = "sb_publishable_TU_CLAVE";
 const query = l => l.length ? "?" + l.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&") : "";
 /** Para las versiones con teclado, que agregan más llamadas (Windows/ui/cuentas.js). */

@@ -1,6 +1,7 @@
 import { Addon, Cloud, Library, NOTHING, Profile, Progress, Standard, Ticket, Times, Title, Trouble, lun, uuid, zip } from "./nucleo.js";
-import { KIND, Secret, Store, system } from "./platform.js";
-export const VERSION = "0.9.7";
+import { KIND, Secret, Store, system, Credentials } from "./platform.js";
+import { StremioSync } from "./stremio-sync.js";
+export const VERSION = "0.1.0-alpha";
 
 const json = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 const session = s => { const o = s && json(s); return o && o.access && o.refresh ? o : null; };
@@ -17,7 +18,13 @@ export class AppModel {
     this.library = s ? new Library() : Library.of(Store.get("biblioteca")); this.speech = Store.get("audio") || "latino";
     this.manifest = null; this.manifestError = null; this.forYou = NOTHING; this.forYouReady = false; this.notice = null; this.syncProblem = null; this.playing = null; this.addon = Standard; this.source = "standard";
     this.cloud = new Cloud(s, n => { Secret.set("sesion", n ? JSON.stringify(n) : null); if (!n) setTimeout(() => this.closed(), 0); }); this.pickAddon();
+    this.stremioState = null;
+    this.stremio = new StremioSync({ credentials: Credentials, changed: state => this.put({ stremioState: state }) });
   }
+  get library() {
+    return this.stremioState ? this._library.copy({ watched: this.stremioState.progress }) : this._library;
+  }
+  set library(value) { this._library = value; }
   watch(f) { this.watchers.add(f); return () => this.watchers.delete(f); }
   /** Cambia algo y avisa una sola vez por cuadro. */
   put(o) { Object.assign(this, o); if (!this.told) { this.told = true; Promise.resolve().then(() => { this.told = false; for (const f of Array.from(this.watchers)) f(); }); } }
@@ -97,14 +104,30 @@ export class AppModel {
   // Mi lista y progreso
 
   toggleLike(t) { this.change(2000, l => l.toggleLike(t)); }
-  save(p) { this.change(30000, l => l.save(p)); }
+  save(p) { if (this.stremioState) return; this.change(30000, l => l.save(p)); }
+  playback(p, elapsed, delta, finished = false) {
+    if (!this.stremioState) return this.save(p);
+    this.stremio.enqueue({ kind: "progress", title: p.title, videoID: p.videoID,
+      position: p.position, duration: p.duration, elapsed, delta, finished, file: p.file });
+  }
+  markWatched(title, videoID, watched) {
+    if (!this.stremioState) return false;
+    return this.stremio.mark(title, videoID, watched);
+  }
   /** El archivo con el que se quedó a medias, para seguir con el mismo. */
   fileFor(id) { const p = id && this.library.progressFor(id); return p && p.file && !Progress.finished(p) && p.position > 60 ? p.file : null; }
-  forget(t) { this.change(2000, l => l.forget(t.id)); }
+  forget(t) {
+    if (this.stremioState) {
+      for (const p of this.library.progress.filter(p => p.title.id === t.id))
+        this.stremio.enqueue({ kind: "clear", title: t, videoID: p.videoID });
+      return;
+    }
+    this.change(2000, l => l.forget(t.id));
+  }
   log(w) { if (this.profile) this.change(30000, l => l.log(w)); }
-  change(soon, f) { this.put({ library: f(this.library) }); this.keepLibrary(); this.plan(soon); }
+  change(soon, f) { this.put({ library: f(this._library) }); this.keepLibrary(); this.plan(soon); }
   file(p) { return "biblioteca" + (p ? "-" + p.id : ""); }
-  keepLibrary(now = false) { const go = () => { clearTimeout(this.saving); this.saving = null; Store.set(this.file(this.profile), this.library.json()); }; if (now) go(); else if (!this.saving) this.saving = setTimeout(go, 400); }
+  keepLibrary(now = false) { const go = () => { clearTimeout(this.saving); this.saving = null; Store.set(this.file(this.profile), this._library.json()); }; if (now) go(); else if (!this.saving) this.saving = setTimeout(go, 400); }
 
   // Entrar y salir
 
@@ -131,13 +154,19 @@ export class AppModel {
   /** La cerraron o venció: el link compartido no se queda en la tele. */
   closed() { if (this.email !== null) { Secret.set("compartido", null); if (Store.get("addonDeCuenta")) Secret.set("addon", null); this.pickAddon(); this.clear(); } }
   clear() {
+    this.stremio.activate(null);
     Store.set("addonDeCuenta", null);
     clearTimeout(this.planned); this.planned = null; clearTimeout(this.saving); this.saving = null; for (const p of this.profiles.concat(this.profile || [])) Store.set(this.file(p), null);
     Store.set("perfil", null); Store.set("perfiles", null); this.lastTaste = null; this.platformRows = {}; this.checkedIn = 0;
     this.put({ email: null, profile: null, profiles: [], library: Library.of(Store.get("biblioteca")), forYou: NOTHING, forYouReady: false, syncProblem: null });
   }
   async signOut(force) {
-    if (!force && this.library.hasPending) { await this.sync(); if (this.library.hasPending) return false; }
+    const pending = () => this.profiles.some(p => this.stremio.read(p.id).pending.length);
+    if (!force && (this._library.hasPending || pending())) {
+      await this.sync(); await this.stremio.sync();
+      if (this._library.hasPending || pending()) return false;
+    }
+    for (const p of this.profiles) await this.stremio.forgetProfile(p.id);
     const c = this.cloud.signOut(); await Promise.race([c, pause(6000)]); this.cloud.session = null; Secret.set("sesion", null); Secret.set("compartido", null); Secret.set("addon", null); this.pickAddon(); this.clear(); return true;
   }
 
@@ -148,15 +177,17 @@ export class AppModel {
     this.put({ profiles: l }); if (!mine) return;
     if (!now) { Store.set(this.file(mine), null); this.switchProfile(); } else if (JSON.stringify(now) !== JSON.stringify(mine)) { this.put({ profile: now }); this.keepProfile(); }
   }
-  choose(p) { this.lastTaste = null; this.platformRows = {}; this.checkedIn = 0; this.put({ library: Library.of(Store.get(this.file(p))), profile: p, forYou: NOTHING, forYouReady: false }); this.keepProfile(); this.plan(0); }
+  choose(p) { this.lastTaste = null; this.platformRows = {}; this.checkedIn = 0; this.put({ library: Library.of(Store.get(this.file(p))), profile: p, forYou: NOTHING, forYouReady: false }); this.keepProfile(); this.stremio.activate(p.id); this.plan(0); }
   async saveProfile(p, isNew) {
     if (isNew) await this.cloud.addProfile(p); else await this.cloud.update(p, true); try { await this.loadProfiles(); } catch (e) { /* se baja la próxima vez */ }
     this.put({ profiles: this.profiles.some(x => x.id === p.id) ? this.profiles.map(x => x.id === p.id ? { ...x, name: p.name, color: p.color, avatar: p.avatar, photo: p.photo } : x) : this.profiles.concat(p) }); if (this.profile && this.profile.id === p.id) { this.put({ profile: p }); this.keepProfile(); }
   }
-  async removeProfile(p) { await this.cloud.removeProfile(p); Store.set(this.file(p), null); this.put({ profiles: this.profiles.filter(x => x.id !== p.id) }); if (this.profile && this.profile.id === p.id) { clearTimeout(this.saving); this.saving = null; this.switchProfile(); } }
+  async removeProfile(p) { await this.cloud.removeProfile(p); await this.stremio.forgetProfile(p.id); Store.set(this.file(p), null); this.put({ profiles: this.profiles.filter(x => x.id !== p.id) }); if (this.profile && this.profile.id === p.id) { clearTimeout(this.saving); this.saving = null; this.switchProfile(); } }
   switchProfile() {
-    const p = this.profile; if (p) { if (this.saving) this.keepLibrary(true); const c = this.library.pending;
+    const p = this.profile; if (p) { if (this.saving) this.keepLibrary(true); const c = this._library.pending;
+      if (this.stremioState) c.progress = [];
       if (c.likes.length || c.progress.length) this.cloud.push(c, p.id).then(() => { const f = this.file(p), s = Store.get(f); if (s && !(this.profile && this.profile.id === p.id)) Store.set(f, Library.of(s).confirm(c).json()); }, () => {}); }
+    this.stremio.activate(null);
     clearTimeout(this.planned); this.planned = null; this.put({ profile: null, library: new Library() }); this.keepProfile();
   }
 
@@ -165,12 +196,16 @@ export class AppModel {
   plan(after) { if (this.email === null || !this.profile || (this.planned && after > 5000)) return; clearTimeout(this.planned); this.planned = setTimeout(() => { this.planned = null; this.sync(); }, after); }
   /** Baja lo nuevo, lo junta con lo de aquí y sube lo que falte. Sin internet se intenta después. */
   async sync() {
+    this.stremio.sync();
     const p = this.profile; if (!p || this.email === null) return; if (this.syncing) { this.again = true; return; } this.syncing = true; const same = () => this.profile && this.profile.id === p.id;
     try {
       await this.loadProfiles(); if (!same()) return; await this.checkIn(); await this.loadShared(); if (!same()) return;
-      const news = await this.cloud.pull(p.id, this.library.cursor); if (!same()) return; if (news.likes.length || news.progress.length) this.put({ library: this.library.merge(news) });
-      const out = this.library.pending; if (out.likes.length || out.progress.length) { await this.cloud.push(out, p.id); if (!same()) return; this.put({ library: this.library.confirm(out) }); }
-      const seen = Object.values(this.library.watches); if (seen.length) { await this.cloud.add(seen, p.id); if (!same()) return; this.put({ library: this.library.confirmWatches(seen) }); }
+      const news = await this.cloud.pull(p.id, this._library.cursor); if (!same()) return;
+      if (this.stremioState) news.progress = [];
+      if (news.likes.length || news.progress.length) this.put({ library: this._library.merge(news) });
+      const out = this._library.pending; if (this.stremioState) out.progress = [];
+      if (out.likes.length || out.progress.length) { await this.cloud.push(out, p.id); if (!same()) return; this.put({ library: this._library.confirm(out) }); }
+      const seen = Object.values(this._library.watches); if (seen.length) { await this.cloud.add(seen, p.id); if (!same()) return; this.put({ library: this._library.confirmWatches(seen) }); }
       this.keepLibrary(); this.put({ syncProblem: null });
     } catch (e) { if (!(e instanceof Trouble)) console.warn("sincronizar", e.name); this.put({ syncProblem: e.message }); } finally { this.syncing = false; if (this.again) { this.again = false; this.plan(0); } }
   }

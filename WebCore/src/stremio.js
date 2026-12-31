@@ -33,14 +33,15 @@ export class StremioAPI {
     fetch: fetcher = globalThis.fetch } = {}) {
     this.api = endpoint(apiBase);
     this.link = endpoint(linkBase);
-    this.fetch = fetcher;
+    this.fetch = (...args) => fetcher(...args);
   }
 
   async request(url, body) {
     let response, data;
     try {
-      response = await this.fetch(url, body === undefined ? { method: "GET" } : {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      const signal = globalThis.AbortSignal?.timeout?.(20000);
+      response = await this.fetch(url, body === undefined ? { method: "GET", signal } : {
+        method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
     } catch (cause) {
       throw new StremioError("offline", "Could not connect to Stremio");

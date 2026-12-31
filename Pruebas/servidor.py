@@ -23,6 +23,28 @@ KEYS = {"likes": "title_id", "progress": "video_id", "history": "id"}
 # Independent, local-only Stremio fixture. Never accepts real credentials.
 STREMIO = {"items": {}, "sessions": {}, "links": {}, "failures": {}}
 STREMIO_USERS = {"test@stremio.local": "test-password", "other@stremio.local": "test-password"}
+PREVIEW = False
+
+def preview_catalog(path, host):
+    """Self-contained sample data for the local development preview."""
+    art = f"http://{host}/__mock/preview-poster.svg"
+    movie = {"id": "tt0000001", "type": "movie", "name": "Película de prueba", "description": "Video local de prueba.",
+             "poster": art, "background": art}
+    episode = {"id": "tt0000002:1:1", "season": 1, "episode": 1, "title": "Episodio de prueba"}
+    series = {"id": "tt0000002", "type": "series", "name": "Serie de prueba", "videos": [episode], "poster": art, "background": art}
+    if path == "/manifest.json":
+        return {"id": "local.preview", "name": "Vista previa", "version": "1.0.0",
+                "resources": ["catalog", "meta", "stream"],
+                "catalogs": [{"type": "movie", "id": "local", "name": "Pruebas · Películas"},
+                             {"type": "series", "id": "local", "name": "Pruebas · Series"}]}
+    if path.startswith("/catalog/"): return {"metas": [series if "/series/" in path else movie]}
+    if path.startswith("/meta/"): return {"meta": series if "/series/" in path else movie}
+    if path.startswith("/stream/"):
+        return {"streams": [{"name": "1080p Latino", "url": f"http://{host}/__mock/prueba.mp4",
+                             "behaviorHints": {"filename": "prueba.mp4"}}]}
+    if path.startswith("/luneta/saltos/"): return {"skips": []}
+    if path.startswith(("/popular", "/search/", "/luneta/buscar/")): return {"results": [movie], "people": []}
+    return {}
 
 def stremio(method, body):
     def error(message, code=1):
@@ -265,14 +287,21 @@ class H(BaseHTTPRequestHandler):
     def account(self):
         u = urlsplit(self.path); n = int(self.headers.get("Content-Length") or 0); raw = self.rfile.read(n) if n else b"{}"
         with LOCK: code, r = cloud(self.command, u.path, dict(parse_qsl(u.query)), self.headers, json.loads(raw))
+        if PREVIEW and code == 200 and u.path == "/rest/v1/rpc/my_addons" and isinstance(r, dict) and r.get("shared"):
+            r["shared"] = "http://" + self.headers.get("Host", "localhost") + "/__mock"
         self.out(code, b"" if r is None and code != 200 else json.dumps(r).encode())
     def do_POST(self):
         if self.path.startswith(("/api/", "/prueba/stremio/")): return self.stremio_request()
+        if PREVIEW and self.path.startswith("/luneta/"):
+            n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+            return self.out(200, json.dumps({"movies": [], "series": [], "because": [], "taste": []}).encode())
         return self.account()
     do_PATCH = do_PUT = do_DELETE = account
 
     def do_GET(self):
         p = self.path
+        if PREVIEW and p == "/preview-poster.svg":
+            return self.out(200, b'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="#302560"/><circle cx="400" cy="225" r="110" fill="#a79dff"/></svg>', "image/svg+xml")
         if p.startswith("/link/api/v2/"): return self.stremio_request()
         if p.startswith(("/rest/", "/auth/", "/prueba/")) and "/authorize" not in p: return self.account()
         if p.startswith("/prueba."):
@@ -282,6 +311,8 @@ class H(BaseHTTPRequestHandler):
             if not m: return self.out(200, data, kind, {"Accept-Ranges": "bytes"})
             a = int(m[1]); b = min(int(m[2] or len(data) - 1), len(data) - 1)
             return self.out(206, data[a:b + 1], kind, {"Accept-Ranges": "bytes", "Content-Range": f"bytes {a}-{b}/{len(data)}"})
+        if PREVIEW:
+            return self.out(200, json.dumps(preview_catalog(urlsplit(p).path, self.headers.get("Host", "localhost"))).encode())
         if p.startswith("/stream/"):
             q = dict(parse_qsl(urlsplit(self.path).query)); part = (re.search(r":(\d+):(\d+)\.json", self.path.replace("%3A", ":")) or [0, "1", "1"]); part = f"S{int(part[1]):02}E{int(part[2]):02}"
             v = lambda n, f, s, name, **k: {"name": n, "url": f"http://localhost:7001/{f}?{name[-9:-4]}", "behaviorHints": {"filename": f"Prueba.{part}.{name}", "videoSize": s}, **k}
@@ -311,7 +342,9 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Luneta local test server")
     parser.add_argument("--port", type=int, default=7001)
+    parser.add_argument("--preview", action="store_true")
     args = parser.parse_args()
+    PREVIEW = args.preview
     server = ThreadingHTTPServer(("127.0.0.1", args.port), H)
     if args.port == 0: print(f"READY {server.server_address[1]}", flush=True)
     server.serve_forever()

@@ -38,6 +38,18 @@ static class Program {
 static class Vault {
     static readonly string File_ = Path.Combine(Program.Home, "llaves.bin"); static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 8 << 20 }; static Dictionary<string, object> kept;
     public static Dictionary<string, object> All { get { if (kept == null) try { kept = Json.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(File_), null, DataProtectionScope.CurrentUser))); } catch { kept = new Dictionary<string, object>(); } return kept; } }
+    public static Dictionary<string, object> Public => new Dictionary<string, object>(System.Linq.Enumerable.ToDictionary(
+        System.Linq.Enumerable.Where(All, x => !x.Key.StartsWith("stremio:", StringComparison.Ordinal)), x => x.Key, x => x.Value));
+    public static object ReadStremio(string profile) => All.TryGetValue("stremio:" + profile, out var v) ? v : null;
+    public static void WriteStremio(string profile, string value) {
+        var key = "stremio:" + profile; var had = All.TryGetValue(key, out var old);
+        if (value == null) All.Remove(key); else All[key] = value;
+        try {
+            var t = File_ + ".nuevo";
+            File.WriteAllBytes(t, ProtectedData.Protect(Encoding.UTF8.GetBytes(Json.Serialize(All)), null, DataProtectionScope.CurrentUser));
+            if (File.Exists(File_)) File.Replace(t, File_, null); else File.Move(t, File_);
+        } catch { if (had) All[key] = old; else All.Remove(key); throw; }
+    }
     public static void Set(string k, string v) {
         if (v == null) All.Remove(k); else All[k] = v;
         try { var t = File_ + ".nuevo"; File.WriteAllBytes(t, ProtectedData.Protect(Encoding.UTF8.GetBytes(Json.Serialize(All)), null, DataProtectionScope.CurrentUser)); if (File.Exists(File_)) File.Replace(t, File_, null); else File.Move(t, File_); } catch (Exception e) { Program.Note(e); }
@@ -95,7 +107,7 @@ class Window : Form {
     }
     async Task Go() {
         video.Close(-1); Watching(false, null); var v = web.CoreWebView2; if (script != null) v.RemoveScriptToExecuteOnDocumentCreated(script);
-        script = await v.AddScriptToExecuteOnDocumentCreatedAsync("window.INICIO=" + json.Serialize(new { llaves = Vault.All, sistema = SystemName() })); v.Navigate(Site + "index.html");
+        script = await v.AddScriptToExecuteOnDocumentCreatedAsync("window.INICIO=" + json.Serialize(new { llaves = Vault.Public, sistema = SystemName() })); v.Navigate(Site + "index.html");
     }
     void Missing() {
         var f = Path.Combine(Program.Here, "MicrosoftEdgeWebview2Setup.exe"); var r = MessageBox.Show(this, "A esta computadora le falta WebView2, una pieza gratis de Microsoft que luNO-eta usa para sus pantallas. ¿La instalo ahora?", "luNO-eta", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
@@ -109,6 +121,14 @@ class Window : Form {
     void Heard(Dictionary<string, object> m) {
         string S(string k) => m.TryGetValue(k, out var x) ? x as string : null; bool B(string k) => m.TryGetValue(k, out var x) && x is bool b && b; double N(string k) => m.TryGetValue(k, out var x) && x != null ? Convert.ToDouble(x) : 0;
         switch (S("que")) {
+            case "stremioVault":
+                var profile = S("profile"); var ok = Guid.TryParse(profile, out _); object value = null;
+                if (ok) try {
+                    if (S("action") == "get") value = Vault.ReadStremio(profile);
+                    else if (S("action") == "set") Vault.WriteStremio(profile, S("value"));
+                    else ok = false;
+                } catch { ok = false; }
+                Tell(new { que = "stremioVault", id = N("id"), ok, value }); break;
             case "llave": Vault.Set(S("k"), S("v")); break;
             case "video": video.Do(S("orden"), (int)N("n"), S("url"), k => N(k), k => B(k)); break;
             case "viendo": Watching(B("on"), S("titulo")); break;

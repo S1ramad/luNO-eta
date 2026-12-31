@@ -21,3 +21,4 @@ export const Store = {
 const LIGHTS = { bajo: "brightness(.7)", normal: "", alto: "brightness(1.9) saturate(1.12)" };
 Host.light = { now: LIGHTS[Store.get("brillo")] === undefined ? "normal" : Store.get("brillo"), set(k) { this.now = k; Store.set("brillo", k); this.wear(); }, wear() { const v = document.querySelector("video.sample"); if (v) v.style.filter = LIGHTS[this.now]; } };
 export const Secret = { get: k => Store.get("s." + k), set: (k, v) => Store.set("s." + k, v) };
+export { browserCredentials as Credentials } from "../../WebCore/src/secure-store.js";
