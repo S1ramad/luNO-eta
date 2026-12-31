@@ -34,6 +34,10 @@ Run `npm test --prefix WebCore` and `python -B -m unittest discover -s Pruebas -
 
 The static output in `Web/salida/` uses relative assets and can be hosted under a GitHub Pages project path over HTTPS. Pages serves the static app only. Live services and streams must allow the deployment origin through CORS. Playback also depends on browser codec support. The iPhone app requires macOS for SwiftUI builds and tests. Roku uses SceneGraph and BrighterScript.
 
+### Web audio compatibility
+
+Browser playback depends on the stream's audio codec and whether the provider permits cross-origin access. A stream can show video while its audio is unsupported. If playback is silent, try a stream with AAC or another browser-supported stereo track and check the browser console for CORS errors.
+
 ## Licensing and attribution
 
 Luneta's original README reserves all rights to its original code. The source is publicly available for reading, and no license granting use or redistribution of that code was identified. Obtain the necessary permission from Keven Loya before using or distributing the fork.
