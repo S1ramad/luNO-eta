@@ -7,6 +7,7 @@ import { EYES, FACE, HAIR, MOUTHS, ROOMS, TONES, WEAR, chance, drawing, tint, to
 import { SPEECH } from "../../WebCore/src/pistas.js";
 import { VERSION } from "../../WebCore/src/modelo.js";
 import PARTS from "../../WebCore/src/piezas.json";
+import { StremioSettings } from "./stremio.jsx";
 
 const Text = ({ children, go }) => <button type="button" class="plain" onClick={go}>{children}</button>;
 export function SignIn() {
@@ -27,12 +28,15 @@ const Privacy = ({ close }) => <Modal title="Tus datos" close={close} wide><h4>Q
   <p class="soft">Los datos están en Supabase, en Estados Unidos. Solo tu cuenta puede leerlos desde la app. Quien administra luNO-eta ve en su Hub tu correo, tus aparatos y cuándo entraste, pero no qué ves. También tiene acceso técnico a la base de datos. No hay anuncios ni se venden tus datos.</p><p class="soft">Puedes borrar tu historial cuando quieras. Para borrar tu cuenta completa, pídeselo a quien te invitó.</p></Modal>;
 
 export function Profiles() {
-  const [problem, setProblem] = useState(null), [round, again] = useState(0), [ready, setReady] = useState(false), [edit, setEdit] = useState(false), [form, setForm] = useState(null), l = app.profiles;
+  const [problem, setProblem] = useState(null), [round, again] = useState(0), [ready, setReady] = useState(false), [edit, setEdit] = useState(false), [form, setForm] = useState(null), [askOut, setAskOut] = useState(false), job = useTask(), l = app.profiles;
   useWork(async on => { setProblem(null); try { await app.loadProfiles(); if (on()) setReady(true); } catch (e) { if (on()) setProblem(e.message); } }, [round]);
   return <div class="profiles">{form && <ProfileForm p={form} isNew={!l.some(x => x.id === form.id)} close={() => setForm(null)} />}<h1>{edit ? "Editar perfiles" : "¿Quién está viendo?"}</h1>{app.notice && <p class="bad">{app.notice}</p>}
     {!l.length && problem ? <Problem text={problem} retry={() => again(round + 1)} /> : !l.length && !ready ? <Spinner size={44} /> : <div class="people">{l.map(p => <button type="button" class="person" key={p.id} onClick={() => edit ? setForm(p) : app.choose(p)} aria-label={(edit ? "Editar a " : "") + p.name}><div class="pic"><Avatar p={p} size={132} />{edit && <i><Icon name="edit" size={36} /></i>}</div><span>{p.name}</span></button>)}
       {l.length < LIMIT && !edit && <button type="button" class="person" onClick={() => setForm({ id: uuid(), name: "", color: l.length % 8, tastes: [], avatar: null })}><div class="pic plus"><Icon name="add" size={46} /></div><span>Agregar</span></button>}</div>}
-    {l.length > 0 && <Pill text={edit ? "Listo" : "Editar"} class="big" onClick={() => setEdit(!edit)} />}<button type="button" class="plain" onClick={() => app.signOut(true)}>Cerrar sesión</button></div>;
+    {l.length > 0 && <Pill text={edit ? "Listo" : "Editar"} class="big" onClick={() => setEdit(!edit)} />}
+    <button type="button" class="plain" onClick={() => job.run(async () => { if (!await app.signOut(false)) setAskOut(true); })}>Cerrar sesión</button>
+    {askOut && <Modal title="Hay cambios pendientes" close={() => setAskOut(false)}><p>Si sales ahora se descartarán los cambios que no se han sincronizado.</p><Pill text="Salir de todos modos" onClick={() => job.run(() => app.signOut(true))} /></Modal>}
+    {job.error && <p class="bad">{job.error}</p>}</div>;
 }
 
 const clamp = v => Math.min(1, Math.max(0, v));
@@ -75,6 +79,7 @@ export function Settings({ nav, close, scan }) {
   return <Modal title="Ajustes" close={close} wide calm>
     <div class="group">{app.email !== null ? <>{p && <button type="button" class="line me2" onClick={() => setEditing(p)}><Avatar p={p} size={46} /><div><b>{p.name}</b><small>Editar perfil</small></div><Icon name="chevron_right" /></button>}{p && line("Cambiar de perfil", "", () => { close(); app.switchProfile(); })}{p && line("Lo que me gusta", app.tastes.length || "", () => { close(); nav.push({ to: "gustos" }); })}{line("Cerrar sesión", "", out, { busy: job.busy })}</> : line("Entrar o crear cuenta", "", () => { close(); app.leaveGuest(); })}</div>
     {app.email === null ? <p class="note">Con una cuenta, Mi lista y Seguir viendo te siguen a todos tus aparatos.</p> : app.syncProblem ? <p class="note bad">{app.syncProblem}</p> : null}
+    {p && <StremioSettings />}
     <h4>Reproductor</h4><div class="group"><div class="line"><b>Audio que se pone solo</b><div class="seg small">{SPEECH.map(([k, n]) => <button type="button" key={k} class={app.speech === k ? "on" : ""} aria-pressed={app.speech === k} onClick={() => app.prefer(k)}>{n}</button>)}</div></div></div><p class="note">Si no viene en ese idioma, se usa el original con subtítulos en español.</p>
     <h4>Addon</h4><div class="group">{line("Nombre", m ? m.name : app.manifestError ? "Sin conexión" : "Cargando…")}{line("Reproduce", m ? m.hasStreams ? "Sí" : "No, solo catálogos" : "")}</div><LinkForm button="Usar este link" done={close} /><p class="note">{app.source === "own" ? (app.email !== null ? "Tu link se guarda en tu cuenta y llega solo a tus otros aparatos." : "Tu link se guarda en " + HERE + ".") + " No se lo compartas a nadie: trae tu acceso para reproducir." : app.source === "shared" ? "Tu cuenta ya trae un link compartido para reproducir. Si tienes el tuyo, pégalo aquí." : "luNO-eta ya trae los catálogos. Para reproducir, pega tu link personal. " + (app.email !== null ? "Queda guardado en tu cuenta para todos tus aparatos." : "Se guarda en " + HERE + ".")}</p>
     {app.source === "own" && <div class="group">{line("Quitar mi link", "", () => nav.ask({ title: "¿Quitar tu link?", text: "Se quita de tu cuenta y de todos tus aparatos. Se quedan los catálogos, Mi lista y lo que llevas visto.", items: [{ text: "Quitar mi link", danger: true, go: () => app.disconnect() }] }), { danger: true })}</div>}

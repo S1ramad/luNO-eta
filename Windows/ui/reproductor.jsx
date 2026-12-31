@@ -6,6 +6,7 @@ import { Episode, Progress, Skipper, Title, Version, clock, sized, skipping, uui
 import { Pick, Subs, head } from "../../WebCore/src/pistas.js";
 import { Peek, engine } from "./motor.js";
 import { Host, KIND, Store } from "./puente.js";
+import { PlaybackClock } from "../../WebCore/src/stremio-sync.js";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2], speedName = r => r === 1 ? "1x" : r + "x";
 /** Pantalla completa. La pone y la quita el programa. */
@@ -14,6 +15,7 @@ Host.on("pantalla", o => Screen.heard(!!o.on)); document.addEventListener("fulls
 
 class Player {
   constructor(r, draw) {
+    this.clock = new PlaybackClock();
     this.r = r; this.draw = draw; const p = app.library.progressFor(r.videoID); this.from = p && !Progress.finished(p) && p.position > 61 ? Math.max(0, p.position - 5) : 0;
     Object.assign(this, { position: this.from, duration: 0, playing: true, waiting: true, problem: null, drag: null, look: null, controls: true, panel: null, audio: [], audioID: null, captions: [], captionID: null, online: [], onlineID: null, onlineNote: "Buscando…", line: null, shift: 0, lag: 0, rate: 1, filled: false, flash: null });
     Object.assign(this, { rawAudio: [], rawText: [], cues: [], started: false, closed: false, watched: 0, tick0: performance.now(), lastSave: 0, watch: null, decided: false, searched: false, picked: false });
@@ -66,13 +68,16 @@ class Player {
   }
   tick() {
     if (this.closed) return; const now = performance.now(), step = Math.min(2, (now - this.tick0) / 1000), was = this.position, old = this.line; this.tick0 = now; if (!this.live || this.problem) return;
-    const d = this.engine.duration; if (d > 0) this.duration = d; this.position = Math.min(this.engine.time, d || Infinity); if (this.playing && !this.waiting && this.position !== was) { this.watched += step; this.started = true; }
+    const d = this.engine.duration; if (d > 0) this.duration = d; this.position = Math.min(this.engine.time, d || Infinity);
+    this.clock.sample(this.position, this.playing && !this.waiting, now, this.rate);
+    if (this.playing && !this.waiting && this.position !== was) { const first = !this.started; this.watched += step; this.started = true; if (first && app.stremioState) this.save(); }
     const tv = this.engine.tv; if (tv) this.engine.words(this.onlineID || (this.captionID !== null && tv.word) || null); this.line = tv || (this.engine.turned && this.engine.turned.burned) ? null : this.cues.length ? Subs.line(this.position - this.shift, this.cues) : this.engine.line ? this.engine.line(this.position) : null; if (this.engine.say) this.engine.say(this.line); if (this.started && this.playing && Date.now() - this.lastSave > 8000) this.save(); if (this.offering() || this.controls || this.line !== old) this.show();
   }
   save(finished = false) {
     if (!this.started || this.duration <= 0) return; this.lastSave = Date.now(); const { r } = this;
-    if (this.watched >= 30) { this.watch = { ...(this.watch || { id: uuid(), videoID: r.videoID, title: r.title, episode: r.episode, started: Date.now() - Math.round(this.watched * 1000), device: KIND }), seconds: Math.round(this.watched) }; app.log(this.watch); }
-    app.save({ videoID: r.videoID, title: r.title, episode: r.episode, position: finished ? this.duration : this.position, duration: this.duration, updated: Date.now(), deleted: false, file: Version.key(r.version) });
+    if (this.watched >= 30 && !app.stremioState) { this.watch = { ...(this.watch || { id: uuid(), videoID: r.videoID, title: r.title, episode: r.episode, started: Date.now() - Math.round(this.watched * 1000), device: KIND }), seconds: Math.round(this.watched) }; app.log(this.watch); }
+    const timing = this.clock.checkpoint();
+    app.playback({ videoID: r.videoID, title: r.title, episode: r.episode, position: finished ? this.duration : this.position, duration: this.duration, updated: Date.now(), deleted: false, file: Version.key(r.version) }, timing.elapsed, timing.delta, finished);
   }
   ended() { if (this.closed) return; if (this.duration > 60 && this.position < this.duration - 60) return this.fail("La conexión se cortó."); this.save(true); this.over = true; if (this.following) this.next(); else this.leave(); }
   leave() { app.put({ playing: null }); }
@@ -94,7 +99,7 @@ class Player {
   mute() { this.muted = !this.muted; this.engine.volume(this.muted ? 0 : this.vol); this.note(this.muted ? "volume_off" : "volume_up", this.muted ? "Sin sonido" : Math.round(this.vol * 100) + "%"); this.poke(); }
   note(icon, text) { this.flash = { icon, text }; clearTimeout(this.flashing); this.flashing = setTimeout(() => { this.flash = null; this.show(); }, 900); }
   toggle() { if (this.problem) return this.retry(); this.playing = !this.playing; if (this.live) this.engine.play(this.playing); if (!this.playing) this.save(); this.poke(); }
-  go(s) { if (!this.live || this.duration <= 0) return; const t = Math.min(Math.max(0, s), Math.max(0, this.duration - 2)); this.position = t; this.engine.seek(t); this.poke(); }
+  go(s) { if (!this.live || this.duration <= 0) return; const t = Math.min(Math.max(0, s), Math.max(0, this.duration - 2)); this.clock.previous = null; this.position = t; this.engine.seek(t); this.poke(); }
   hop(d) { if (!this.live) return; this.note(d < 0 ? "replay_10" : "forward_10", `${d < 0 ? "-" : "+"}${Math.abs(d)} s`); this.go(this.position + d); }
   next() { if (this.following) this.jump(this.following); }
   async jump(e) {
