@@ -49,6 +49,9 @@ child.stdout.on("data", async data => {
       proxy.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end(); }); req.pipe(proxy); return;
     }
     if (!["GET", "HEAD"].includes(req.method)) { res.writeHead(405).end(); return; }
+    if (process.env.LUNETA_PREVIEW_TEST === "1" && url.pathname === "/__test/decoder-worker.js") {
+      res.writeHead(200, { "Content-Type": mime[".js"] }); createReadStream(resolve(here, "pruebas/decoder-worker.js")).pipe(res); return;
+    }
     if (url.pathname === "/__config.js") {
       res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" });
       res.end("window.LUNETA_PREVIEW=" + JSON.stringify({ enabled: true, stremioMock: !live }) + ";"); return;

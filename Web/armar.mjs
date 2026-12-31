@@ -13,6 +13,8 @@ for (const name of ["sonido.wasm", "cuadro.wasm"]) {
 }
 // Las pantallas son las de Windows y WebCore; lo propio de cada aparato lo contestan puente.js y motor.js de aquí
 const bridge = { name: "puente", setup(b) { b.onResolve({ filter: /^\.\/(platform|puente)\.js$/ }, () => ({ path: here + "/ui/puente.js" })); b.onResolve({ filter: /^\.\/motor\.js$/ }, () => ({ path: here + "/ui/motor.js" })); } };
+writeFileSync(out + "/sonido-module.js", readFileSync(here + "/app/sonido.js", "utf8") + "\nexport default Sonido;\n");
+await build({ entryPoints: [here + "/ui/remux-worker.js"], bundle: true, format: "esm", target: ["safari16.4", "chrome111"], outfile: out + "/remux-worker.js", legalComments: "none", logLevel: "warning" });
 await build({ entryPoints: [here + "/ui/luneta.jsx"], bundle: true, minify: true, target: ["safari16.4", "chrome111"], format: "iife", outfile: out + "/luneta.js", jsx: "automatic", jsxImportSource: "preact", nodePaths: [tv + "/node_modules"], plugins: [bridge], legalComments: "none", define: { "process.env.NODE_ENV": '"production"' }, logLevel: "warning" });
 await build({ stdin: { contents: readFileSync(here + "/../Windows/ui/luneta.css", "utf8") + "\n" + readFileSync(here + "/ui/web.css", "utf8"), loader: "css", resolveDir: here }, bundle: true, minify: true, target: ["safari16.4"], external: ["*.ttf"], outfile: out + "/luneta.css", logLevel: "warning" });
 // El lector de QR, para los navegadores que no traen uno (Safari). Solo se baja al abrir la cámara

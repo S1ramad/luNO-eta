@@ -30,6 +30,7 @@ class Video {
     }
     int statsAt, bufferStep = -1, stalls, readBytes, demuxBytes;
     long statsTime = -1, sampleTime;
+    int displayedAt;
     void Stats(long time) {
         if (media == null) return;
         var s = media.Statistics; var now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
@@ -42,7 +43,15 @@ class Video {
         foreach (var t in media.Tracks.Where(t => t.TrackType == TrackType.Audio && t.Id == player.AudioTrack)) {
             codec = new string(BitConverter.GetBytes(t.Codec).Select(b => (char)b).ToArray()).Trim(); channels = (int)t.Data.Audio.Channels; break;
         }
-        Say("stats", new { throughput, bitrate, dropped = s.LostPictures, stalls, codec, channels }, null, null);
+        double renderedFps = elapsed > 0 && displayedAt > 0 ? (s.DisplayedPictures - displayedAt) * 1000.0 / elapsed : 0;
+        displayedAt = s.DisplayedPictures;
+        double expectedFps = 0;
+        foreach (var t in media.Tracks.Where(t => t.TrackType == TrackType.Video)) {
+            if (t.Data.Video.FrameRateDen > 0) expectedFps = (double)t.Data.Video.FrameRateNum / t.Data.Video.FrameRateDen;
+            break;
+        }
+        Say("stats", new { throughput, bitrate, dropped = s.LostPictures, total = s.DisplayedPictures + s.LostPictures,
+            displayed = s.DisplayedPictures, renderedFps, expectedFps, stalls, codec, channels }, null, null);
     }
     string Kind() { var t = media.Tracks.FirstOrDefault(x => x.TrackType == TrackType.Video); return $"{new string(BitConverter.GetBytes(t.Codec).Select(b => (char)b).ToArray())} {t.Data.Video.Width}x{t.Data.Video.Height}" + (plain ? " sin la tarjeta" : "") + " audio " + string.Join(",", media.Tracks.Where(x => x.TrackType == TrackType.Audio).Select(x => new string(BitConverter.GetBytes(x.Codec).Select(b => (char)b).ToArray()) + x.Data.Audio.Channels)); }
     /// Si a los nueve segundos hay sonido pero no salió la imagen, se vuelve a abrir en el mismo minuto sin usar la tarjeta de video.
@@ -54,7 +63,7 @@ class Video {
     }), null, 8000, Timeout.Infinite); }
     string link; double letter; bool plain; Media looked, heard; double jump; // en HLS, VLC no hace caso de start-time: se brinca al arrancar
     void Open(double start) {
-        var old = media; known = ""; last = -1; statsAt = 0; statsTime = -1; sampleTime = 0; bufferStep = -1; stalls = 0; media = new Media(vlc, new Uri(link)); media.AddOption(":http-reconnect"); if (plain) media.AddOption(":avcodec-hw=none"); jump = start > 1 && link.Contains(".m3u8") ? start : 0; if (start > 1 && jump == 0) media.AddOption(FormattableString.Invariant($":start-time={start:0.0}")); if (letter > 0) media.AddOption($":sub-text-scale={(int)(letter / 26 * 100)}");
+        var old = media; known = ""; last = -1; statsAt = 0; statsTime = -1; sampleTime = 0; displayedAt = 0; bufferStep = -1; stalls = 0; media = new Media(vlc, new Uri(link)); media.AddOption(":http-reconnect"); if (plain) media.AddOption(":avcodec-hw=none"); jump = start > 1 && link.Contains(".m3u8") ? start : 0; if (start > 1 && jump == 0) media.AddOption(FormattableString.Invariant($":start-time={start:0.0}")); if (letter > 0) media.AddOption($":sub-text-scale={(int)(letter / 26 * 100)}");
         player.EnableHardwareDecoding = !plain; if (!player.Play(media)) Say("error", "No se pudo abrir el video.", null, false); old?.Dispose();
     }
     void Live() { if (live) return; live = true; Say("listo", null, null, null); }

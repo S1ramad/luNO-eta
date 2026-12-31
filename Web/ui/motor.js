@@ -1,3 +1,5 @@
+import { WorkerFilm } from "./worker-film.js";
+import { PresentationMonitor } from "./presentation-monitor.js";
 // Quien reproduce en la página: el <video> del navegador. Los MP4 los abre directo; los MKV se los va dando ya convertidos (mkv.js).
 import { Film, Mp4Film, Links, Mal, Remote } from "./mkv.js";
 import { APPLE, Host } from "./puente.js";
@@ -19,11 +21,11 @@ video.addEventListener("error", () => { if (!video.getAttribute("src")) blessed 
 
 class Engine {
   constructor(on) {
-    this.on = on; this.stop = new AbortController(); this.live = false; this.start = 0; this.gen = 0; this.wish = null; this.lag = 0; this.tv = null; this.home = false; const v = video, s = { signal: this.stop.signal }, add = (k, f) => v.addEventListener(k, f, s);
+    this.monitor = new PresentationMonitor(video); this.on = on; this.stop = new AbortController(); this.live = false; this.start = 0; this.gen = 0; this.wish = null; this.lag = 0; this.tv = null; this.home = false; const v = video, s = { signal: this.stop.signal }, add = (k, f) => v.addEventListener(k, f, s);
     for (const k of ["progress", "timeupdate", "seeking", "seeked"]) add(k, () => on.buffer?.());
     add("playing", () => { this.stalled = false; this.begin(); on.espera(false); }); add("waiting", () => { if (this.live && !this.stalled && !v.seeking) this.stalls++; this.stalled = true; on.espera(true); }); add("seeking", () => { on.espera(true); this.wake(); }); add("seeked", () => { if (v.readyState > 2) on.espera(false); }); add("canplay", () => { if (this.live) on.espera(false); });
     add("ended", () => on.fin()); add("pause", () => { if (this.live && !this.tv && !v.ended && !this.mine && on.puesta) on.puesta(false); }); add("play", () => { if (this.live && on.puesta) on.puesta(true); });
-    add("error", () => { if (v.error) audioStatus({ error: "Media element error code " + v.error.code }); if (this.missed && v.error && v.getAttribute("src")) return this.missed(v.error); if (v.error && v.getAttribute("src") && !this.stop.signal.aborted) this.fail(this.film ? "Se cortó el video. Intenta de nuevo." : "No se pudo leer esta versión desde la página. Prueba con otra."); });
+    add("error", () => { if (v.error) audioStatus({ error: "Error de reproducción " + v.error.code }); if (this.missed && v.error && v.getAttribute("src")) return this.missed(v.error); if (v.error && v.getAttribute("src") && !this.stop.signal.aborted) this.fail(this.film ? "Se cortó el video. Intenta de nuevo." : "No se pudo leer esta versión desde la página. Prueba con otra."); });
     add("timeupdate", () => { this.wake(); if (v.webkitAudioDecodedByteCount === 0 && this.live && !this.film && !this.turned && !this.tv && !v.paused && this.deaf !== this.source && v.currentTime - this.start > 2.5) this.mute(); }); for (const k of ["enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged"]) add(k, () => { this.said = undefined; if (on.flota) on.flota(); });
     this.ear = () => { if (this.tv && this.tv.media) this.follow(); else if (on.flota) on.flota(); }; Cast.ears.add(this.ear); Cast.wake();
   }
@@ -31,7 +33,7 @@ class Engine {
   async rescue(film, mine) {
     this.sound = film.sounds.some(t => t.number === this.sound) ? this.sound : film.sounds.length ? film.sounds[0].number : null; this.tracks(film); const sub = this.shown === undefined ? null : this.shown; let o;
     try { o = await this.convert(sub); } catch (e) { if (mine !== this.gen) return; throw new Mal(e instanceof Mal && /casa/.test(e.message) ? "Este navegador no puede con esta versión, y convertirla solo funciona desde tu casa. Prueba con otra." : "Este navegador no puede con esta versión y no se pudo convertir. Prueba con otra."); }
-    if (mine !== this.gen) return; this.film = null; this.turned = o; this.sub = sub; await this.stream(o.url, this.start);
+    if (mine !== this.gen) return; film.close(); this.film = null; this.turned = o; this.sub = sub; await this.stream(o.url, this.start);
   }
   /** El video convertido viene en HLS. Safari lo abre solo; a los demás les ayuda hls.js, que nada más se baja si hace falta. */
   async stream(url, start) {
@@ -39,10 +41,10 @@ class Engine {
     const mine = this.gen; if (APPLE || !Media) return this.direct(url, start);
     if (!window.Hls) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "hls.js?1.7.5"; s.onload = ok; s.onerror = () => { s.remove(); no(new Mal("No hay internet. Intenta de nuevo.")); }; document.head.append(s); }); if (mine !== this.gen) return;
     const H = window.Hls, h = this.hls = new H({ startPosition: start > 0 ? start : 0, maxBufferLength: 12, maxMaxBufferLength: 300, maxBufferSize: BUFFER.bytes, backBufferLength: BUFFER.behind, fragLoadPolicy: { default: { maxTimeToFirstByteMs: 45000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } }); let tries = 0;
-    h.on(H.Events.ERROR, (e, d) => { if (!d.fatal || mine !== this.gen) return; audioStatus({ error: "HLS error: " + String(d.type || "unknown") + " / " + String(d.details || "unknown") }); if (d.type === H.ErrorTypes.MEDIA_ERROR && tries++ < 3) h.recoverMediaError(); else if (this.missed) this.missed(d); else this.fail("Se cortó el video. Intenta de nuevo."); }); video.disableRemotePlayback = true; h.loadSource(url); h.attachMedia(video); this.go();
+    h.on(H.Events.ERROR, (e, d) => { if (!d.fatal || mine !== this.gen) return; audioStatus({ error: "HLS: " + [d.type, d.details].map(x => /^[a-z0-9_]+$/i.test(String(x)) ? x : "unknown").join(" / ") }); if (d.type === H.ErrorTypes.MEDIA_ERROR && tries++ < 3) h.recoverMediaError(); else if (this.missed) this.missed(d); else this.fail("Se cortó el video. Intenta de nuevo."); }); video.disableRemotePlayback = true; h.loadSource(url); h.attachMedia(video); this.go();
   }
   /** Un MP4 con audio Dolby o DTS: Chrome y Edge enseñan la imagen y se quedan callados sin avisar. Se cambia por la convertida. */
-  mute() { this.deaf = this.source; audioStatus({ error: "Native playback reports zero decoded audio bytes." }); this.on.flota("El navegador no está decodificando el audio. Prueba otra versión o revisa los diagnósticos de audio."); }
+  mute() { this.deaf = this.source; audioStatus({ error: "El navegador no decodificó audio." }); this.on.flota("El navegador no está decodificando el audio. Prueba otra versión o revisa los diagnósticos de audio."); }
   tracks(film) { this.on.pistas(film.sounds.map(t => ({ id: t.number, type: "AUDIO", name: t.name, code: t.language })).concat(film.texts.map(t => ({ id: t.number, type: "TEXT", name: (t.forced ? "forced " : "") + t.name, code: t.language })), film.mute ? [{ id: 0, type: "AUDIO", name: "", code: "" }] : [])); }
   begin() { if (this.live) return; this.live = true; this.on.listo(); if (!this.film && !this.known) this.native(); }
   fail(t) { if (this.dead || this.tv) return; this.dead = true; this.on.error(t); }
@@ -50,20 +52,25 @@ class Engine {
   async real(url) { return (await Links.real(url)).url; }
   async open(url, start) {
     this.reset(); if (this.source !== url) this.known = this.straight = null; this.source = url; this.start = start; this.live = false; this.dead = false; const mine = this.gen, signal = this.cut.signal, old = () => mine !== this.gen; video.hidden = false; video.playbackRate = 1;
-    audioStatus({ engine: "probing", codec: null, channels: null, wasm: false, error: null });
+    audioStatus({ engine: "Analizando", codec: null, channels: null, wasm: false, error: null });
     try {
       const stream = await previewStream(url, signal); if (old()) return;
       this.relayStats(stream, signal);
-      const file = this.file = new Remote(stream); let head = null; try { head = await file.read(0, 393216, signal); } catch (e) { if (old()) return; if (!e.blocked) throw e; audioStatus({ error: "Range access blocked by CORS or network policy." }); } if (old()) return;
-      const film = head?.[0] === 0x1a ? await Film.open(file, head, works, signal) :
+      const file = this.file = new Remote(stream); let head = null; try { head = await file.read(0, 393216, signal); } catch (e) { if (old()) return; if (!e.blocked) throw e; audioStatus({ error: "El acceso por rangos fue bloqueado por CORS o la red." }); } if (old()) return;
+      let film;
+      if (head && typeof Worker !== "undefined") {
+        try { film = await WorkerFilm.open(stream, head, works, signal, Links.base); }
+        catch (e) { if (signal.aborted) return; film = undefined; }
+      }
+      if (film === undefined) film = head?.[0] === 0x1a ? await Film.open(file, head, works, signal) :
         head ? await Mp4Film.open(file, head, works, signal) : null;
       if (old()) return;
       if (!film) { this.straight = file.direct; return this.direct(file.direct || stream, start); }
-      this.film = film; this.straight = file.direct; const all = k => film.mkv.tracks.filter(t => t.sort === k).map(t => t.number); this.known = { audio: all("audio"), text: all("text") }; if (film.blind) return await this.rescue(film, mine); await this.mix(film, mine, signal);
-    } catch (e) { if (!old()) { audioStatus({ error: "Playback or audio conversion failed." }); this.fail(e instanceof Mal ? e.message : "No se pudo abrir esta versión. Prueba con otra."); } }
+      this.film = film; this.monitor.expect(film.mkv.tracks.find(t => t.sort === "video")?.frame); this.straight = file.direct; const all = k => film.mkv.tracks.filter(t => t.sort === k).map(t => t.number); this.known = { audio: all("audio"), text: all("text") }; if (film.blind) return await this.rescue(film, mine); await this.mix(film, mine, signal);
+    } catch (e) { if (!old()) { audioStatus({ error: "Falló la reproducción o conversión de audio." }); this.fail(e instanceof Mal ? e.message : "No se pudo abrir esta versión. Prueba con otra."); } }
   }
   /** Un MP4: lo abre el navegador por su cuenta. */
-  direct(url, start) { audioStatus({ engine: "Direct Video", wasm: false }); const v = video; v.disableRemotePlayback = false; v.src = url; v.addEventListener("loadedmetadata", () => { if (start > 0) v.currentTime = start; }, { once: true, signal: this.cut.signal }); this.go(); }
+  direct(url, start) { audioStatus({ engine: "Video directo", wasm: false }); const v = video; v.disableRemotePlayback = false; v.src = url; v.addEventListener("loadedmetadata", () => { if (start > 0) v.currentTime = start; }, { once: true, signal: this.cut.signal }); this.go(); }
   native() { const l = Array.from(video.audioTracks || []); this.on.pistas(l.length ? l.map((t, i) => ({ id: i + 1, type: "AUDIO", name: t.label || "", code: t.language || "" })) : [{ id: 1, type: "AUDIO", name: "", code: "" }]); }
   go() { if (this.calm) { this.calm = false; this.begin(); this.on.espera(false); return; } if (Cast.on && !this.home && !this.tv) { this.begin(); this.lend(); return; } video.play().catch(e => { if (e.name === "NotAllowedError" && !this.stop.signal.aborted) { this.begin(); this.on.espera(false); if (this.on.puesta) this.on.puesta(false); } }); }
 
@@ -123,7 +130,7 @@ class Engine {
     await new Promise((resolve, reject) => {
       const clear = () => { sb.removeEventListener("updateend", ok); sb.removeEventListener("error", bad); sb.removeEventListener("abort", bad); };
       const ok = () => { clear(); resolve(); };
-      const bad = () => { clear(); audioStatus({ error: "MSE SourceBuffer rejected a media segment." }); reject(new Mal("El navegador rechazó el audio o video de esta versión.")); };
+      const bad = () => { clear(); audioStatus({ error: "El navegador rechazó un segmento MSE." }); reject(new Mal("El navegador rechazó el audio o video de esta versión.")); };
       sb.addEventListener("updateend", ok); sb.addEventListener("error", bad); sb.addEventListener("abort", bad);
     });
   }
@@ -159,10 +166,10 @@ class Engine {
   get buffered() { return this.tv ? [] : bufferRanges(video.buffered, this.duration); }
   get diagnostics() {
     const quality = video.getVideoPlaybackQuality?.(), audio = currentAudioStatus();
-    return { ...audio, ahead: aheadSeconds(this.buffered, video.currentTime),
+    return { ...audio, ...this.monitor.snapshot(quality), ahead: aheadSeconds(this.buffered, video.currentTime),
       relayMB: this.relay ? this.relay.aheadBytes / 1048576 : null,
-      prefetchMB: this.file?.cached?.data.length / 1048576 || 0,
-      throughput: this.relay?.throughputMbps || this.file?.throughputMbps || 0, bitrate: this.bitrate || 0,
+      prefetchMB: (this.film?.cachedBytes || this.file?.cached?.data.length || 0) / 1048576,
+      throughput: this.relay?.throughputMbps || this.film?.throughput || this.file?.throughputMbps || 0, bitrate: this.bitrate || 0,
       dropped: quality?.droppedVideoFrames ?? null, stalls: this.stalls, quota: this.quota,
       decodeMs: this.decode?.decodeMs ?? null, frames: this.decode?.frames ?? null, remuxMs: this.remuxMs ?? null };
   }
@@ -170,7 +177,7 @@ class Engine {
   get time() { if (this.tv) return this.tv.media ? this.tv.at = Math.max(0, this.tv.media.getEstimatedTime()) || this.tv.at : this.tv.at; return this.live ? video.currentTime : this.start; }
   get duration() { if (this.tv) { const m = this.tv.media && this.tv.media.media; return (m && m.duration > 0 && m.duration) || this.tv.long; } const d = this.film ? this.film.duration : video.duration; return isFinite(d) ? d : 0; }
   play(on) { if (this.tv) { const m = this.tv.media, no = () => {}; if (m) on ? m.play(null, no, no) : m.pause(null, no, no); return; } if (on) this.go(); else { this.mine = true; video.pause(); setTimeout(() => { this.mine = false; }, 50); } }
-  seek(t) { if (this.tv) { this.tv.at = t; if (this.tv.media) { this.on.espera(true); Cast.seek(this.tv.media, t); } return; } this.seekCount++; this.target = t; this.file?.cancelWarm(); if (this.film && aheadSeconds(this.buffered, t) === 0) this.flushSeek = true; this.lastTrim = -Infinity; if (!this.live) this.start = t; video.currentTime = t; this.wake(); }
+  seek(t) { if (this.tv) { this.tv.at = t; if (this.tv.media) { this.on.espera(true); Cast.seek(this.tv.media, t); } return; } this.seekCount++; this.target = t; this.file?.cancelWarm(); this.film?.cancelWarm?.(); this.monitor.reset(); if (this.film && aheadSeconds(this.buffered, t) === 0) this.flushSeek = true; this.lastTrim = -Infinity; if (!this.live) this.start = t; video.currentTime = t; this.wake(); }
   volume(v) { if (this.tv && this.tv.media) return Cast.volume(Math.min(1, v)); video.volume = Math.min(1, v); video.muted = v === 0; } speed(v) { video.playbackRate = v; } fill(v) { video.style.setProperty("object-fit", v ? "cover" : "contain", "important"); }
   audio(id) { if (this.tv) { if (id !== this.sound) { this.sound = id; if (this.known) this.again(["turned"]); } return; } if (this.turned) { if (id !== this.sound) { this.sound = id; this.on.espera(true); this.turn(this.sub).catch(e => this.on.flota(e.message)); } return; } if (this.film) { if (this.film.sounds.some(t => t.number === id) && id !== this.sound) { this.sound = id; if (this.wake_) this.wake_(); } } else if (video.audioTracks) Array.from(video.audioTracks).forEach((t, i) => { t.enabled = i + 1 === id; }); }
   delay(v) { this.lag = v; if (this.film) { this.shifted = true; if (this.wake_) this.wake_(); } }
@@ -232,7 +239,7 @@ class Engine {
   }
   /** Los subtítulos que vienen en el archivo. */
   line(t) { const l = this.film && this.shown !== null && this.shown !== undefined && this.film.said.get(this.shown); if (!l) return null; const now = l.filter(c => c.start <= t && c.end > t); return now.length ? now.map(c => c.text).join("\n") : null; }
-  reset() { this.gen++; if (this.cut) this.cut.abort(); this.film?.close(); this.file?.cancelWarm(); clearTimeout(this.statsTimer); this.cut = new AbortController(); this.ledger = new ByteLedger(); this.limit = BUFFER.bytes; this.lastTrim = -Infinity; this.bitrate = this.stalls = this.quota = 0; this.decode = this.remuxMs = this.relay = this.file = null; this.flushSeek = this.stalled = false; if (this.hls) { this.hls.destroy(); this.hls = null; } this.film = null; this.turned = null; this.media = null; this.seekCount = 0; if (this.wake_) this.wake_(); if (video.getAttribute("src")) { video.pause(); video.removeAttribute("src"); video.load(); } if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } }
-  close() { Cast.ears.delete(this.ear); if (this.tv) { const m = this.tv.media; this.tv = null; if (m && m.playerState !== "IDLE") m.stop(null, () => {}, () => {}); } this.stop.abort(); this.reset(); video.hidden = true; video.style.objectFit = ""; }
+  reset() { this.gen++; this.monitor.expect(0); this.monitor.reset(); if (this.cut) this.cut.abort(); this.film?.close(); this.file?.cancelWarm(); clearTimeout(this.statsTimer); this.cut = new AbortController(); this.ledger = new ByteLedger(); this.limit = BUFFER.bytes; this.lastTrim = -Infinity; this.bitrate = this.stalls = this.quota = 0; this.decode = this.remuxMs = this.relay = this.file = null; this.flushSeek = this.stalled = false; if (this.hls) { this.hls.destroy(); this.hls = null; } this.film = null; this.turned = null; this.media = null; this.seekCount = 0; if (this.wake_) this.wake_(); if (video.getAttribute("src")) { video.pause(); video.removeAttribute("src"); video.load(); } if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } }
+  close() { Cast.ears.delete(this.ear); if (this.tv) { const m = this.tv.media; this.tv = null; if (m && m.playerState !== "IDLE") m.stop(null, () => {}, () => {}); } this.stop.abort(); this.monitor.close(); this.reset(); video.hidden = true; video.style.objectFit = ""; }
 }
 export const engine = on => new Engine(on);

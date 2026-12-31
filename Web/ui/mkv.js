@@ -1,3 +1,4 @@
+import { videoTiming } from "../../WebCore/src/video-timing.js";
 // Lee un MKV por internet sin bajarlo completo y lo va convirtiendo en pedazos de MP4, que es lo que abre Safari. El video y el audio pasan tal cual.
 import { Turner, canTurn } from "./sonido.js";
 // Es lo mismo que Matroska.swift y Fragment.swift.
@@ -275,9 +276,9 @@ export class Film {
     this.kept = null; if (!frames.length) throw new Mal(NO_NET);
     for (const [k, c] of said) { const l = this.said.get(k); if (!l.some(x => x.start === c.start && x.text === c.text)) { l.push(c); l.sort((x, y) => x.start - y.start); } }
     // El MKV dice cuándo se ve cada cuadro; falta cuándo se decodifica: los mismos tiempos, en orden
-    const clock = scale * 90000 / 1e9, usual = v.frame ? v.frame * 90000 / 1e9 : 0, time = t => { const x = t * clock; if (!usual) return Math.round(x); const y = Math.round(x / usual) * usual; return Math.round(Math.abs(y - x) <= clock * 1.01 ? y : x); };
-    const shown = frames.map(f => time(f.tick)), order = shown.slice().sort((x, y) => x - y), last = usual ? Math.round(usual) : order.length > 1 ? order[order.length - 1] - order[order.length - 2] : 3750;
-    const video = this.video.piece(n, order[0], frames.map((f, i) => ({ a: f.a, z: f.z, key: f.key, long: i + 1 < order.length ? order[i + 1] - order[i] : last, shift: shown[i] - order[i] })), b); let audio = null;
+    const clock = scale * 90000 / 1e9, usual = v.frame ? v.frame * 90000 / 1e9 : 0;
+    const timing = videoTiming(frames, clock, usual);
+    const video = this.video.piece(n, timing.base, timing.samples, b); let audio = null;
     if (sound && sound.turner && heard.length) { const x = sound.turner.piece(n, heard[0].tick * unit, heard.map(h => b.subarray(h.a, h.z)), sound.scale); if (x.list.length) audio = sound.piece(n, x.from, x.list, x.bytes); }
     else if (sound && heard.length) { const x = heard[0].tick * unit * sound.scale, y = Math.round(x / sound.samples) * sound.samples; audio = sound.piece(n, Math.max(0, Math.round(Math.abs(y - x) <= sound.scale * 0.0015 ? y : x)), heard.map(h => ({ a: h.a, z: h.z, long: sound.samples })), b); }
     return { video, audio };

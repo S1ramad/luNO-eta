@@ -29,7 +29,7 @@ export async function previewStream(url, signal) {
     return new URL(data.url, location.href).href;
   } catch (e) {
     if (signal?.aborted) throw e;
-    audioStatus({ error: "Local relay registration failed; trying the original stream." });
+    audioStatus({ error: "Falló el enlace con el relay local. Se intentará el flujo original." });
     return url;
   }
 }
