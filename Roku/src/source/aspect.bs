@@ -1,4 +1,18 @@
 ' Geometry and container parsing. No network or SceneGraph access.
+function arNumber(value as dynamic) as boolean
+    t = lcase(type(value))
+    return t = "integer" or t = "longinteger" or t = "float" or t = "double" or t = "roint" or t = "rolonginteger" or t = "rofloat" or t = "rodouble"
+end function
+
+function arCheckedResult(value as dynamic) as dynamic
+    if type(value) <> "roAssociativeArray" then return invalid
+    for each key in ["w", "h", "dar"]
+        if not value.doesExist(key) then return invalid
+        if not arNumber(value[key]) then return invalid
+    end for
+    return arResult(value.w, value.h, value.dar)
+end function
+
 function arFit(cw as integer, ch as integer, dar as double) as object
     if cw < 2 or ch < 2 then return [0, 0, 0, 0]
     if dar < 0.25 or dar > 8 then dar = 16.0 / 9.0
@@ -22,7 +36,7 @@ function arOverride(index as integer) as double
 end function
 
 function arResult(pw as double, ph as double, dar as double) as object
-    if pw <= 0 or ph <= 0 or dar < 0.25 or dar > 8 then return invalid
+    if pw <= 0 or ph <= 0 or pw > 65535 or ph > 65535 or dar < 0.25 or dar > 8 then return invalid
     return { w: pw, h: ph, dar: dar }
 end function
 
@@ -99,7 +113,8 @@ function arVideoEbml(buf as object, lo as integer, hi as integer) as dynamic
     pw = 0 : ph = 0 : dw = 0 : dh = 0 : unit = 0 : cl = 0 : cr = 0 : ct = 0 : cb = 0 : cursorAt = lo
     while cursorAt < hi
         el = arEbml(buf, cursorAt, hi)
-        if el = invalid or not el.complete or el.stop <= cursorAt then return invalid
+        if el = invalid then return invalid
+        if not el.complete or el.stop <= cursorAt then return invalid
         if el.stop - el.start <= 8 then
             value = arUint(buf, el.start, int(el.stop - el.start))
             if el.id = 176 then pw = value
@@ -114,7 +129,7 @@ function arVideoEbml(buf as object, lo as integer, hi as integer) as dynamic
         end if
         cursorAt = int(el.stop)
     end while
-    if pw <= 0 or ph <= 0 then return invalid
+    if pw <= 0 or ph <= 0 or cl < 0 or cr < 0 or ct < 0 or cb < 0 then return invalid
     ew = pw - cl - cr : eh = ph - ct - cb
     if ew <= 0 or eh <= 0 then return invalid
     dar = ew / eh
@@ -126,7 +141,8 @@ function arTrackEbml(buf as object, lo as integer, hi as integer) as dynamic
     cursorAt = lo : kind = 0 : video = invalid
     while cursorAt < hi
         el = arEbml(buf, cursorAt, hi)
-        if el = invalid or not el.complete or el.stop <= cursorAt then return invalid
+        if el = invalid then return invalid
+        if not el.complete or el.stop <= cursorAt then return invalid
         if el.id = 131 then kind = arUint(buf, el.start, int(el.stop - el.start))
         if el.id = 224 then video = arVideoEbml(buf, int(el.start), int(el.stop))
         cursorAt = int(el.stop)
@@ -139,7 +155,8 @@ function arTracksEbml(buf as object, lo as integer, hi as integer) as dynamic
     cursorAt = lo
     while cursorAt < hi
         el = arEbml(buf, cursorAt, hi)
-        if el = invalid or not el.complete or el.stop <= cursorAt then return invalid
+        if el = invalid then return invalid
+        if not el.complete or el.stop <= cursorAt then return invalid
         if el.id = 174 then
             result = arTrackEbml(buf, int(el.start), int(el.stop))
             if result <> invalid then return result
@@ -153,7 +170,8 @@ function arMkv(buf as object) as dynamic
     cursorAt = 0 : hi = buf.count() : inSegment = false
     while cursorAt < hi
         el = arEbml(buf, cursorAt, hi)
-        if el = invalid or el.stop <= cursorAt then return invalid
+        if el = invalid then return invalid
+        if el.stop <= cursorAt then return invalid
         if el.id = 408125543 then
             inSegment = true : cursorAt = int(el.start)
         else
@@ -204,11 +222,13 @@ function arTrackMp4(buf as object, trak as object) as dynamic
     media = arChild(buf, trak.start, trak.stop, "mdia")
     if media = invalid then return invalid
     handler = arChild(buf, media.start, media.stop, "hdlr")
-    if handler = invalid or handler.start + 12 > handler.stop then return invalid
+    if handler = invalid then return invalid
+    if handler.start + 12 > handler.stop then return invalid
     if not arTag(buf, handler.start + 8, "vide") then return invalid
     header = arChild(buf, trak.start, trak.stop, "tkhd")
     dw = 0.0 : dh = 0.0
     if header <> invalid then
+        if header.start >= header.stop then return invalid
         off = header.start + (buf[header.start] = 1 ? 88 : 76)
         if off + 8 <= header.stop then
             dw = arUint(buf, off, 4) / 65536.0 : dh = arUint(buf, off + 4, 4) / 65536.0
@@ -219,7 +239,8 @@ function arTrackMp4(buf as object, trak as object) as dynamic
     table = arChild(buf, info.start, info.stop, "stbl")
     if table = invalid then return invalid
     desc = arChild(buf, table.start, table.stop, "stsd")
-    if desc = invalid or desc.start + 8 > desc.stop then return invalid
+    if desc = invalid then return invalid
+    if desc.start + 8 > desc.stop then return invalid
     cursorAt = desc.start + 8
     while cursorAt < desc.stop
         sample = arAtom(buf, cursorAt, desc.stop)
@@ -230,10 +251,16 @@ function arTrackMp4(buf as object, trak as object) as dynamic
             if pw > 0 and ph > 0 then
                 pasp = arChild(buf, sample.start + 78, sample.stop, "pasp")
                 dar = pw / ph
-                if pasp <> invalid and pasp.start + 8 <= pasp.stop then
-                    hs = arUint(buf, pasp.start, 4) : vs = arUint(buf, pasp.start + 4, 4)
-                    if hs > 0 and vs > 0 then dar = dar * hs / vs
-                else if dw > 0 and dh > 0 then
+                usedPasp = false
+                if pasp <> invalid then
+                    if pasp.start + 8 <= pasp.stop then
+                        hs = arUint(buf, pasp.start, 4) : vs = arUint(buf, pasp.start + 4, 4)
+                        if hs > 0 and vs > 0 then
+                            dar = dar * hs / vs : usedPasp = true
+                        end if
+                    end if
+                end if
+                if not usedPasp and dw > 0 and dh > 0 then
                     dar = dw / dh
                 end if
                 return arResult(pw, ph, dar)

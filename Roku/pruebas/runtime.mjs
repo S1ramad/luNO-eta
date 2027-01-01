@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { unzipSync } from "fflate";
+import { hardwareProbe } from "./probe-hardware.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 export function runBrightScript(code, sources = [], options = {}) {
   const dir = mkdtempSync(join(tmpdir(), "luneta-brs-"));
@@ -18,6 +19,12 @@ export function runBrightScript(code, sources = [], options = {}) {
       writeFileSync(path, bytes);
       return path;
     });
+    // The hardware probe shim returns an empty AA for missing Stat paths.
+    if (options.hardwareProbe) {
+      const index = sources.indexOf("sondeo_aspecto") + 2;
+      if (index < 2) throw new Error("Missing probe source");
+      writeFileSync(files[index], hardwareProbe(readFileSync(files[index], "utf8"), options.hardwareProbe === "unsafe"));
+    }
     for (const [name, transform] of Object.entries(options.transforms || {})) {
       const index = ["bslib", "nucleo", ...sources].indexOf(name);
       if (index < 0) throw new Error("Unknown transform source " + name);

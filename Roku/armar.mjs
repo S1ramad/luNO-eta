@@ -25,7 +25,7 @@ walk(stage);
 const zip = zipSync(files, { level: 9 }), archive = join(out, "luNO-eta-roku.zip");
 writeFileSync(archive, zip);
 const contents = unzipSync(zip), manifest = strFromU8(contents.manifest || new Uint8Array());
-for (const line of ["title=luNO-eta", "major_version=0", "minor_version=1", "build_version=2"])
+for (const line of ["title=luNO-eta", "major_version=0", "minor_version=1", "build_version=3"])
   if (!manifest.split(/\r?\n/).includes(line)) throw new Error("Invalid manifest: " + line);
 for (const name of ["imagenes/icono_fhd.png", "imagenes/icono_hd.png", "imagenes/inicio.png", "source/main.brs", "components/Escena.xml"])
   if (!contents[name]?.length) throw new Error("Missing package file: " + name);

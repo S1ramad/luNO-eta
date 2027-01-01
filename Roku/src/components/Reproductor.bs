@@ -229,9 +229,14 @@ sub llegaAspecto(e as object)
     if m.cerrado or m.sonda = invalid then return
     if not m.sonda.isSameNode(e.getRoSGNode()) then return
     result = e.getData()
-    if result <> invalid and result.found = true then
-        m.darVerificado = { w: result.w, h: result.h, dar: result.dar }
-        aplicaAspecto()
+    if type(result) <> "roAssociativeArray" then return
+    if not result.doesExist("found") then return
+    if type(result.found) <> "Boolean" and type(result.found) <> "roBoolean" then return
+    if result.found then
+        checked = arCheckedResult(result)
+        if checked <> invalid then
+            m.darVerificado = checked : aplicaAspecto()
+        end if
     end if
 end sub
 
@@ -242,8 +247,10 @@ sub telemetriaAspecto()
     for each field in ["streamingSegment", "streamInfo"]
         if m.v.hasField(field) then
             info = m.v[field]
-            if info <> invalid then
-                if info.width <> invalid and info.height <> invalid and info.width > 0 and info.height > 0 then
+            if type(info) = "roAssociativeArray" then
+                if info.doesExist("width") and info.doesExist("height") then
+                    if not arNumber(info.width) or not arNumber(info.height) then return
+                    if info.width <= 0 or info.height <= 0 then return
                     result = arResult(info.width, info.height, cdbl(info.width) / info.height)
                     if result <> invalid then
                         if m.darRuntime <> invalid then

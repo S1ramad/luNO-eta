@@ -1,48 +1,95 @@
-' Task-only network access. Never print the stream URL.
+' Task-only network access. Never print URLs, paths or exception messages.
+function arStatSize(fs as object, path as string) as double
+    stat = fs.stat(path)
+    if type(stat) <> "roAssociativeArray" then return -1
+    if not stat.doesExist("size") then return -1
+    if not arNumber(stat.size) then return -1
+    if stat.size < 0 then return -1
+    return stat.size
+end function
+
 function arRangeHeader(event as object) as string
-    for each header in event.getResponseHeadersArray()
-        for each key in header
-            if lcase(key) = "content-range" then return header[key]
-        end for
+    headers = event.getResponseHeadersArray()
+    if type(headers) <> "roArray" then return ""
+    for each header in headers
+        if type(header) = "roAssociativeArray" then
+            for each key in header
+                if lcase(key) = "content-range" then
+                    value = header[key]
+                    if type(value) = "String" or type(value) = "roString" then return value
+                end if
+            end for
+        end if
     end for
     return ""
 end function
 
+function arReadPrefix(path as string, size as integer) as dynamic
+    if size < 8 then return invalid
+    data = CreateObject("roByteArray")
+    if not data.readFile(path, 0, size) then return invalid
+    if data.count() <> size then return invalid
+    return data
+end function
+
 function arFetch(url as string, first as double, last as double) as dynamic
-    port = CreateObject("roMessagePort")
-    transfer = CreateObject("roUrlTransfer")
-    fs = CreateObject("roFileSystem")
-    timer = CreateObject("roTimespan")
-    timer.mark()
+    limit = last - first + 1
+    if first < 0 or limit < 8 or limit > 131072 then return invalid
     path = "tmp:/luneta-aspect-" + rnd(1000000000).toStr()
-    transfer.setMessagePort(port) : transfer.setUrl(url)
-    transfer.setCertificatesFile("common:/certs/ca-bundle.crt") : transfer.initClientCertificates()
-    transfer.addHeader("Range", "bytes=" + arNumberText(first) + "-" + arNumberText(last))
-    transfer.addHeader("Accept-Encoding", "identity")
-    result = invalid : limit = last - first + 1
-    if transfer.asyncGetToFile(path) then
-        while timer.totalMilliseconds() < 4000
-            event = wait(50, port)
-            if type(event) = "roUrlEvent" then
-                if event.getResponseCode() = 206 then
-                    header = arRangeHeader(event) : stat = fs.stat(path)
-                    if stat <> invalid then
-                        total = arRangeLength(header, first, last, stat.size)
-                        if total > 0 and stat.size <= limit then
-                            data = CreateObject("roByteArray")
-                            if data.readFile(path, 0, stat.size) then result = { bytes: data, total: total }
+    transfer = invalid : active = false : result = invalid
+    try
+        port = CreateObject("roMessagePort")
+        transfer = CreateObject("roUrlTransfer")
+        fs = CreateObject("roFileSystem")
+        timer = CreateObject("roTimespan") : timer.mark()
+        transfer.setMessagePort(port) : transfer.setUrl(url)
+        transfer.setCertificatesFile("common:/certs/ca-bundle.crt") : transfer.initClientCertificates()
+        transfer.addHeader("Range", "bytes=" + arNumberText(first) + "-" + arNumberText(last))
+        transfer.addHeader("Accept-Encoding", "identity")
+        active = transfer.asyncGetToFile(path)
+        if active then
+            while timer.totalMilliseconds() < 4000
+                event = wait(50, port)
+                if type(event) = "roUrlEvent" then
+                    active = false : code = event.getResponseCode()
+                    size = arStatSize(fs, path)
+                    if code = 206 and size >= 8 and size <= limit then
+                        header = arRangeHeader(event)
+                        total = arRangeLength(header, first, last, size)
+                        if total > 0 then
+                            data = arReadPrefix(path, int(size))
+                            if data <> invalid then result = { bytes: data, total: total }
                         end if
+                    else if code = 200 and first = 0 and size >= 8 then
+                        ' A server may ignore Range. Read only the bounded prefix.
+                        if size > limit then size = limit
+                        data = arReadPrefix(path, int(size))
+                        if data <> invalid then result = { bytes: data, total: 0 }
                     end if
+                    exit while
                 end if
-                exit while
-            end if
-            ' Roku may write an intermediate .tmp file while downloading.
-            stat = fs.stat(path)
-            if stat <> invalid and stat.size > limit then exit while
-            stat = fs.stat(path + ".tmp")
-            if stat <> invalid and stat.size > limit then exit while
-        end while
-        transfer.asyncCancel()
+                ' Roku may write to the intermediate .tmp file until completion.
+                size = arStatSize(fs, path) : partial = arStatSize(fs, path + ".tmp")
+                if size > limit or partial > limit then
+                    if first = 0 then
+                        prefixPath = size > limit ? path : path + ".tmp"
+                        data = arReadPrefix(prefixPath, int(limit))
+                        if data <> invalid then result = { bytes: data, total: 0 }
+                    end if
+                    exit while
+                end if
+            end while
+        end if
+    catch err
+        print "[luNO-eta] aspect-probe-error"
+        result = invalid
+    end try
+    if active and transfer <> invalid then
+        try
+            transfer.asyncCancel()
+        catch cancelError
+            print "[luNO-eta] aspect-probe-error"
+        end try
     end if
     deleteFile(path) : deleteFile(path + ".tmp")
     return result
@@ -50,7 +97,7 @@ end function
 
 function arProbe(url as string, formato as string) as dynamic
     if formato = "hls" or (lcase(left(url, 7)) <> "http://" and lcase(left(url, 8)) <> "https://") then return invalid
-    front = arFetch(url, 0.0, 131071.0)
+    front = arFetch(url, 0#, 131071#)
     if front = invalid then return invalid
     result = arParse(front.bytes, false)
     if result <> invalid then return result

@@ -3,8 +3,19 @@ sub init()
 end sub
 
 sub sondea()
-    req = m.top.solicitud
     result = invalid
-    if req <> invalid then result = arProbe(req.url, req.formato)
+    try
+        req = m.top.solicitud
+        if type(req) = "roAssociativeArray" then
+            if req.doesExist("url") and req.doesExist("formato") then
+                if (type(req.url) = "String" or type(req.url) = "roString") and (type(req.formato) = "String" or type(req.formato) = "roString") then
+                    result = arCheckedResult(arProbe(req.url, req.formato))
+                end if
+            end if
+        end if
+    catch err
+        print "[luNO-eta] aspect-probe-error"
+        result = invalid
+    end try
     m.top.resultado = result = invalid ? { found: false } : { found: true, w: result.w, h: result.h, dar: result.dar }
 end sub
