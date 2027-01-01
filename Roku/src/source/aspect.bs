@@ -1,0 +1,288 @@
+' Geometry and container parsing. No network or SceneGraph access.
+function arFit(cw as integer, ch as integer, dar as double) as object
+    if cw < 2 or ch < 2 then return [0, 0, 0, 0]
+    if dar < 0.25 or dar > 8 then dar = 16.0 / 9.0
+    bw = cw : bh = ch
+    if dar >= cdbl(cw) / ch then
+        bh = int((cdbl(cw) / dar) / 2 + 0.5) * 2
+    else
+        bw = int((cdbl(ch) * dar) / 2 + 0.5) * 2
+    end if
+    if bw < 2 then bw = 2
+    if bh < 2 then bh = 2
+    if bw > cw then bw = cw
+    if bh > ch then bh = ch
+    return [int((cw - bw) / 2), int((ch - bh) / 2), bw, bh]
+end function
+
+function arOverride(index as integer) as double
+    ratios = [0.0, 16.0 / 9.0, 1.85, 2.0, 2.39, 4.0 / 3.0]
+    if index < 0 or index >= ratios.count() then return 0.0
+    return ratios[index]
+end function
+
+function arResult(pw as double, ph as double, dar as double) as object
+    if pw <= 0 or ph <= 0 or dar < 0.25 or dar > 8 then return invalid
+    return { w: pw, h: ph, dar: dar }
+end function
+
+function arDecimal(value as string) as double
+    n = 0#
+    if len(value) = 0 or len(value) > 15 then return -1.0
+    for j = 1 to len(value)
+        digit = asc(mid(value, j, 1)) - 48
+        if digit < 0 or digit > 9 then return -1.0
+        n = n * 10 + digit
+    end for
+    return n
+end function
+
+' Format byte offsets without floating-point scientific notation.
+function arNumberText(value as double) as string
+    high = int(value / 1000000#)
+    low = int(value - (0# + high) * 1000000#)
+    if high = 0 then return low.toStr()
+    return high.toStr() + right("000000" + low.toStr(), 6)
+end function
+
+function arRangeLength(header as string, first as double, last as double, size as double) as double
+    if lcase(left(header, 6)) <> "bytes " then return 0.0
+    parts = mid(header, 7).split("/")
+    if parts.count() <> 2 then return 0.0
+    span = parts[0].split("-")
+    if span.count() <> 2 then return 0.0
+    startByte = arDecimal(span[0]) : endByte = arDecimal(span[1]) : total = arDecimal(parts[1])
+    if total <= first or startByte <> first then return 0.0
+    if last >= total then last = total - 1
+    if endByte <> last or size <> last - first + 1 then return 0.0
+    return total
+end function
+
+' Big-endian integer, bounded by the caller. Double avoids 32-bit overflow.
+function arUint(buf as object, cursorAt as integer, count as integer) as double
+    if count < 1 or count > 8 or cursorAt < 0 or cursorAt + count > buf.count() then return -1.0
+    n = 0#
+    for j = 0 to count - 1
+        n = n * 256 + buf[cursorAt + j]
+    end for
+    return n
+end function
+
+' EBML element header. Unknown-sized Segment extends to the available end.
+function arEbml(buf as object, cursorAt as integer, lim as integer) as dynamic
+    if cursorAt < 0 or cursorAt >= lim then return invalid
+    first = buf[cursorAt] : mask = 128 : ids = 1
+    while ids <= 4 and (first and mask) = 0
+        mask = mask \ 2 : ids = ids + 1
+    end while
+    if ids > 4 or cursorAt + ids >= lim then return invalid
+    ident = arUint(buf, cursorAt, ids) : at = cursorAt + ids
+    first = buf[at] : mask = 128 : sizes = 1
+    while sizes <= 8 and (first and mask) = 0
+        mask = mask \ 2 : sizes = sizes + 1
+    end while
+    if sizes > 8 or at + sizes > lim then return invalid
+    amount = 0# + (first and (mask - 1)) : unknown = (first and (mask - 1)) = mask - 1
+    if sizes > 1 then
+        for j = 1 to sizes - 1
+            amount = amount * 256 + buf[at + j]
+            if buf[at + j] <> 255 then unknown = false
+        end for
+    end if
+    at = at + sizes
+    last = at + amount
+    if unknown or last > lim then last = lim
+    return { id: ident, start: at, stop: last, complete: unknown or amount <= lim - at }
+end function
+
+function arVideoEbml(buf as object, lo as integer, hi as integer) as dynamic
+    pw = 0 : ph = 0 : dw = 0 : dh = 0 : unit = 0 : cl = 0 : cr = 0 : ct = 0 : cb = 0 : cursorAt = lo
+    while cursorAt < hi
+        el = arEbml(buf, cursorAt, hi)
+        if el = invalid or not el.complete or el.stop <= cursorAt then return invalid
+        if el.stop - el.start <= 8 then
+            value = arUint(buf, el.start, int(el.stop - el.start))
+            if el.id = 176 then pw = value
+            if el.id = 186 then ph = value
+            if el.id = 21680 then dw = value
+            if el.id = 21690 then dh = value
+            if el.id = 21682 then unit = value
+            if el.id = 21674 then ct = value
+            if el.id = 21691 then cb = value
+            if el.id = 21708 then cl = value
+            if el.id = 21725 then cr = value
+        end if
+        cursorAt = int(el.stop)
+    end while
+    if pw <= 0 or ph <= 0 then return invalid
+    ew = pw - cl - cr : eh = ph - ct - cb
+    if ew <= 0 or eh <= 0 then return invalid
+    dar = ew / eh
+    if (unit = 0 or unit = 3) and dw > 0 and dh > 0 then dar = dw / dh
+    return arResult(pw, ph, dar)
+end function
+
+function arTrackEbml(buf as object, lo as integer, hi as integer) as dynamic
+    cursorAt = lo : kind = 0 : video = invalid
+    while cursorAt < hi
+        el = arEbml(buf, cursorAt, hi)
+        if el = invalid or not el.complete or el.stop <= cursorAt then return invalid
+        if el.id = 131 then kind = arUint(buf, el.start, int(el.stop - el.start))
+        if el.id = 224 then video = arVideoEbml(buf, int(el.start), int(el.stop))
+        cursorAt = int(el.stop)
+    end while
+    if kind = 1 then return video
+    return invalid
+end function
+
+function arTracksEbml(buf as object, lo as integer, hi as integer) as dynamic
+    cursorAt = lo
+    while cursorAt < hi
+        el = arEbml(buf, cursorAt, hi)
+        if el = invalid or not el.complete or el.stop <= cursorAt then return invalid
+        if el.id = 174 then
+            result = arTrackEbml(buf, int(el.start), int(el.stop))
+            if result <> invalid then return result
+        end if
+        cursorAt = int(el.stop)
+    end while
+    return invalid
+end function
+
+function arMkv(buf as object) as dynamic
+    cursorAt = 0 : hi = buf.count() : inSegment = false
+    while cursorAt < hi
+        el = arEbml(buf, cursorAt, hi)
+        if el = invalid or el.stop <= cursorAt then return invalid
+        if el.id = 408125543 then
+            inSegment = true : cursorAt = int(el.start)
+        else
+            if inSegment and el.id = 374648427 then
+                if not el.complete then return invalid
+                return arTracksEbml(buf, int(el.start), int(el.stop))
+            end if
+            if not el.complete then return invalid
+            cursorAt = int(el.stop)
+        end if
+    end while
+    return invalid
+end function
+
+function arTag(buf as object, cursorAt as integer, tag as string) as boolean
+    if cursorAt < 0 or cursorAt + len(tag) > buf.count() then return false
+    for j = 0 to len(tag) - 1
+        if buf[cursorAt + j] <> asc(mid(tag, j + 1, 1)) then return false
+    end for
+    return true
+end function
+
+function arAtom(buf as object, cursorAt as integer, lim as integer) as dynamic
+    if cursorAt < 0 or cursorAt + 8 > lim then return invalid
+    size = arUint(buf, cursorAt, 4) : head = 8
+    if size = 1 then
+        if cursorAt + 16 > lim then return invalid
+        size = arUint(buf, cursorAt + 8, 8) : head = 16
+    else if size = 0 then
+        size = lim - cursorAt
+    end if
+    if size < head or size > lim - cursorAt then return invalid
+    return { tag: cursorAt + 4, start: cursorAt + head, stop: int(cursorAt + size) }
+end function
+
+function arChild(buf as object, lo as integer, hi as integer, tag as string) as dynamic
+    cursorAt = lo
+    while cursorAt < hi
+        atom = arAtom(buf, cursorAt, hi)
+        if atom = invalid then return invalid
+        if arTag(buf, atom.tag, tag) then return atom
+        cursorAt = atom.stop
+    end while
+    return invalid
+end function
+
+function arTrackMp4(buf as object, trak as object) as dynamic
+    media = arChild(buf, trak.start, trak.stop, "mdia")
+    if media = invalid then return invalid
+    handler = arChild(buf, media.start, media.stop, "hdlr")
+    if handler = invalid or handler.start + 12 > handler.stop then return invalid
+    if not arTag(buf, handler.start + 8, "vide") then return invalid
+    header = arChild(buf, trak.start, trak.stop, "tkhd")
+    dw = 0.0 : dh = 0.0
+    if header <> invalid then
+        off = header.start + (buf[header.start] = 1 ? 88 : 76)
+        if off + 8 <= header.stop then
+            dw = arUint(buf, off, 4) / 65536.0 : dh = arUint(buf, off + 4, 4) / 65536.0
+        end if
+    end if
+    info = arChild(buf, media.start, media.stop, "minf")
+    if info = invalid then return invalid
+    table = arChild(buf, info.start, info.stop, "stbl")
+    if table = invalid then return invalid
+    desc = arChild(buf, table.start, table.stop, "stsd")
+    if desc = invalid or desc.start + 8 > desc.stop then return invalid
+    cursorAt = desc.start + 8
+    while cursorAt < desc.stop
+        sample = arAtom(buf, cursorAt, desc.stop)
+        if sample = invalid then return invalid
+        ' VisualSampleEntry has 78 bytes after its box header.
+        if sample.start + 78 <= sample.stop then
+            pw = arUint(buf, sample.start + 24, 2) : ph = arUint(buf, sample.start + 26, 2)
+            if pw > 0 and ph > 0 then
+                pasp = arChild(buf, sample.start + 78, sample.stop, "pasp")
+                dar = pw / ph
+                if pasp <> invalid and pasp.start + 8 <= pasp.stop then
+                    hs = arUint(buf, pasp.start, 4) : vs = arUint(buf, pasp.start + 4, 4)
+                    if hs > 0 and vs > 0 then dar = dar * hs / vs
+                else if dw > 0 and dh > 0 then
+                    dar = dw / dh
+                end if
+                return arResult(pw, ph, dar)
+            end if
+        end if
+        cursorAt = sample.stop
+    end while
+    return invalid
+end function
+
+function arMoov(buf as object, moov as object) as dynamic
+    cursorAt = moov.start
+    while cursorAt < moov.stop
+        atom = arAtom(buf, cursorAt, moov.stop)
+        if atom = invalid then return invalid
+        if arTag(buf, atom.tag, "trak") then
+            result = arTrackMp4(buf, atom)
+            if result <> invalid then return result
+        end if
+        cursorAt = atom.stop
+    end while
+    return invalid
+end function
+
+function arMp4(buf as object, tail as boolean) as dynamic
+    cursorAt = 0 : lim = buf.count()
+    while cursorAt < lim
+        atom = arAtom(buf, cursorAt, lim)
+        if atom = invalid then exit while
+        if arTag(buf, atom.tag, "moov") then return arMoov(buf, atom)
+        cursorAt = atom.stop
+    end while
+    ' Tail may start in mdat. Accept only a complete, parseable moov box.
+    if tail and lim >= 8 then
+        for cursorAt = 0 to lim - 8
+            if arTag(buf, cursorAt + 4, "moov") then
+                atom = arAtom(buf, cursorAt, lim)
+                if atom <> invalid then
+                    result = arMoov(buf, atom)
+                    if result <> invalid then return result
+                end if
+            end if
+        end for
+    end if
+    return invalid
+end function
+
+function arParse(buf as object, tail as boolean) as dynamic
+    if buf.count() < 8 then return invalid
+    if not tail and buf[0] = 26 and buf[1] = 69 and buf[2] = 223 and buf[3] = 163 then return arMkv(buf)
+    return arMp4(buf, tail)
+end function

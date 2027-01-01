@@ -21,11 +21,15 @@ sub init()
     m.busca = false : m.iba = true : m.desde = 0 : m.espera = -1 : m.enCuadro = -1 : m.perdido = 0 : m.blanco = -1 : m.intento = 0 : m.paso = false : m.directo = "" : m.dir = 0 : m.apretado = 0 : m.pos = 0 : m.dura = 0 : m.meta = invalid : m.zona = "linea" : m.jugando = true : m.visto = 0 : m.ultima = -1 : m.lineas = [] : m.recorre = 0 : m.subs = [] : m.enLinea = "" : m.notaSubs = "Buscando…" : m.audios = [] : m.textos = [] : m.audio = "" : m.texto = "" : m.decidio = false : m.buscados = false : m.panel = "" : m.controles = true : m.guardo = CreateObject("roTimespan") : m.guardo.mark() : m.cerrado = false : m.jugo = false
     m.modo = m.v.globalCaptionMode
     for each c in [["state", "cambioEstado"], ["position", "cambioPosicion"], ["duration", "cambioPosicion"], ["availableAudioTracks", "pistas"], ["availableSubtitleTracks", "pistas"]] : m.v.observeField(c[0], c[1]) : end for
+    for each field in ["streamInfo", "streamingSegment", "videoFormat"]
+        if m.v.hasField(field) then m.v.observeField(field, "telemetriaAspecto")
+    end for
 end sub
 function reloj_(s as float, f as string) as object
     t = m.top.createChild("Timer") : t.duration = s : t.observeField("fire", f) : return t
 end function
 sub empieza()
+    reiniciaAspecto()
     c = m.top.config : m.t = c.titulo : m.e = c.episodio : m.ver = c.version : m.video = m.e = invalid ? m.t.id : m.e.id : m.cuenta = m.global.cuenta : m.vista = m.cuenta.vista
     m.versiones = li(c.versiones) : m.failedVersions = {} : m.stats = m.top.createChild("Group") : m.stats.visible = false
     caja(m.stats, "r24", 70, 60, 720, 250, "0x0B0D14E8")
@@ -102,6 +106,7 @@ sub marcaSalto()
 end sub
 sub carga(desde as float)
     marcaSalto()
+    sondeaAspecto()
     c = CreateObject("roSGNode", "ContentNode") : c.setFields({ url: m.directo, streamFormat: m.formato, title: m.nombre.text, playStart: Int(desde) }) : a = CreateObject("roHttpAgent") : a.setCertificatesFile("common:/certs/ca-bundle.crt") : a.initClientCertificates() : m.v.setHttpAgent(a) : m.v.content = c : m.v.control = "play"
 end sub
 
@@ -109,6 +114,7 @@ end sub
 
 sub cambioEstado()
     s = m.v.state : print "LUNETA estado "; s; " en "; Int(nm(m.v.position))
+    if s = "playing" then telemetriaAspecto()
     if m.busca and s <> "error" and s <> "finished" then
         if s = "buffering" then m.paso = true
         return
@@ -193,8 +199,83 @@ sub actualizaStats()
     b = m.v.bufferingStatus : percent = b = invalid ? "" : " " + tx(b.percentage) + "%"
     tags = m.ver.info = invalid ? "" : junta(m.ver.info.tags, " / ")
     sync_ = m.cuenta.vista.pendiente ? "Pendiente" : "Sin cambios pendientes"
-    m.statsText.text = lunTranslate("Estadísticas") + chr(10) + tx(m.formato) + "  " + tags + chr(10) + lunTranslate(tx(m.v.state)) + percent + "  ·  " + reloj(m.pos) + chr(10) + "Audio: " + tx(m.v.audioFormat) + "  ·  " + tx(m.audio) + chr(10) + "Stremio: " + lunTranslate(sync_)
+    m.statsText.text = lunTranslate("Estadísticas") + chr(10) + tx(m.formato) + "  " + tags + chr(10) + lunTranslate(tx(m.v.state)) + percent + "  ·  " + reloj(m.pos) + chr(10) + "Audio: " + tx(m.v.audioFormat) + "  ·  " + tx(m.audio) + chr(10) + "Stremio: " + lunTranslate(sync_) + chr(10) + textoAspecto()
 end sub
+
+sub reiniciaAspecto()
+    if m.sonda <> invalid then
+        m.sonda.unobserveField("resultado")
+        m.sonda.control = "stop" : m.top.removeChild(m.sonda)
+    end if
+    m.sonda = invalid : m.urlAspecto = "" : m.darVerificado = invalid : m.darRuntime = invalid
+    m.modoAspecto = 0 : m.cajaAspecto = [0, 0, 1920, 1080]
+    m.v.setFields({ translation: [0, 0], width: 1920, height: 1080 })
+end sub
+
+sub sondeaAspecto()
+    if m.urlAspecto = m.directo then return
+    if m.sonda <> invalid then
+        m.sonda.unobserveField("resultado") : m.sonda.control = "stop" : m.top.removeChild(m.sonda)
+    end if
+    m.urlAspecto = m.directo : m.darVerificado = invalid : m.darRuntime = invalid
+    aplicaAspecto()
+    if m.formato = "hls" then return
+    m.sonda = m.top.createChild("SondeoAspecto")
+    m.sonda.solicitud = { url: m.directo, formato: m.formato }
+    m.sonda.observeField("resultado", "llegaAspecto") : m.sonda.control = "run"
+end sub
+
+sub llegaAspecto(e as object)
+    if m.cerrado or m.sonda = invalid or e.getRoSGNode() <> m.sonda then return
+    result = e.getData()
+    if result <> invalid and result.found = true then
+        m.darVerificado = { w: result.w, h: result.h, dar: result.dar }
+        aplicaAspecto()
+    end if
+end sub
+
+sub telemetriaAspecto()
+    if m.v.state <> "playing" or m.darVerificado <> invalid then return
+    ' streamInfo normally contains bitrate and URL only. Segmented streams may
+    ' expose encoded dimensions in streamingSegment. videoFormat is a codec.
+    for each field in ["streamingSegment", "streamInfo"]
+        if m.v.hasField(field) then
+            info = m.v[field]
+            if info <> invalid then
+                if info.width <> invalid and info.height <> invalid and info.width > 0 and info.height > 0 then
+                    result = arResult(info.width, info.height, cdbl(info.width) / info.height)
+                    if result <> invalid then
+                        m.darRuntime = result : aplicaAspecto() : return
+                    end if
+                end if
+            end if
+        end if
+    end for
+end sub
+
+function aspectoActual() as object
+    if m.darVerificado <> invalid then return m.darVerificado
+    if m.darRuntime <> invalid then return m.darRuntime
+    return { w: 0, h: 0, dar: 16.0 / 9.0 }
+end function
+
+sub aplicaAspecto()
+    info = aspectoActual() : dar = arOverride(m.modoAspecto)
+    if dar = 0 then dar = info.dar
+    ' The manifest declares FHD design coordinates. Roku scales this canvas on HD displays.
+    videoRect = arFit(1920, 1080, dar) : m.cajaAspecto = videoRect
+    m.v.setFields({ translation: [videoRect[0], videoRect[1]], width: videoRect[2], height: videoRect[3] })
+    print "[luNO-eta] aspect "; info.w; "x"; info.h; " DAR "; dar; " canvas 1920x1080 box ["; videoRect[0]; ","; videoRect[1]; ","; videoRect[2]; ","; videoRect[3]; "]"
+    actualizaStats()
+end sub
+
+function textoAspecto() as string
+    info = aspectoActual() : dar = arOverride(m.modoAspecto)
+    if dar = 0 then dar = info.dar
+    hundred = int(dar * 100 + 0.5)
+    videoRect = m.cajaAspecto
+    return "Aspect / Video Box: " + int(hundred / 100).toStr() + "." + right("0" + (hundred mod 100).toStr(), 2) + ":1 (" + int(info.w).toStr() + "x" + int(info.h).toStr() + ") · " + videoRect[2].toStr() + "x" + videoRect[3].toStr()
+end function
 function siguienteCompatible() as dynamic
     caps = stStreamCaps() : best = invalid : score = -100
     for each v in m.versiones
@@ -467,11 +548,23 @@ end sub
 ' Listas de la derecha
 
 sub abrePanel(k as string)
+    if m.panel <> "" and m.panel <> k then
+        vaciar(m.panelG) : m.lista = invalid
+    end if
     m.panel = k : armaPanel() : m.lista.setFocus(true) : pinta() : frase_()
 end sub
 sub armaPanel()
     l = [] : i = 0 : t = "Audio"
-    if m.panel = "audio" then
+    if m.panel = "opciones" then
+        t = lunTranslate("Opciones")
+        l.push({ f: "aspecto", t: lunTranslate("Relación de aspecto") })
+        l.push({ f: "stats", t: lunTranslate("Estadísticas"), puesta: m.stats.visible })
+    else if m.panel = "aspecto" then
+        t = lunTranslate("Relación de aspecto") : n = 0
+        for each label in ["Auto", "16:9", "1.85:1", "2.00:1", "2.39:1", "4:3"]
+            l.push({ f: "modoAspecto", d: n, t: label, puesta: n = m.modoAspecto }) : n = n + 1
+        end for
+    else if m.panel = "audio" then
         for each a in m.audios : l.push({ f: "audio", id: a.id, t: a.nombre, puesta: a.id = m.audio }) : end for
         if l.count() = 0 then l.push({ f: "", t: "Una sola pista", puesta: true })
     else if m.panel = "subs" then
@@ -507,7 +600,13 @@ sub cierraPanel()
 end sub
 sub escoge(e as object)
     l = e.getData()
-    if l.f = "audio" then
+    if l.f = "aspecto" then
+        abrePanel("aspecto") : return
+    else if l.f = "modoAspecto" then
+        m.modoAspecto = l.d : aplicaAspecto() : cierraPanel() : return
+    else if l.f = "stats" then
+        m.stats.visible = not m.stats.visible : actualizaStats() : cierraPanel() : return
+    else if l.f = "audio" then
         m.audio = l.id : m.v.audioTrack = l.id
     else if l.f = "sin" then
         m.escogio = true : m.quiero = "" : apagaPropios() : m.enLinea = "" : m.lineas = [] : guardaSubs(false) : frase_()
@@ -562,8 +661,12 @@ function onKeyEvent(k as string, baja as boolean) as boolean
         return true
     end if
     if k = "options" then
-        if m.panel <> "" then cierraPanel()
-        m.stats.visible = not m.stats.visible : actualizaStats() : return true
+        if m.panel <> "" then
+            cierraPanel()
+        else
+            abrePanel("opciones")
+        end if
+        return true
     end if
     if m.panel <> "" then
         if k = "back" or k = "left" then cierraPanel()

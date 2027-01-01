@@ -11,6 +11,7 @@ const extra = {
   "Subtítulos predeterminados": "Default subtitles", "Apagados": "Off", "Inteligentes": "Smart",
   "Español (España)": "Spanish (Spain)", "Español (Latinoamérica)": "Spanish (Latin America)",
   "Diagnóstico de catálogos": "Catalog diagnostics", "Estadísticas": "Stats for Nerds",
+  "Opciones": "Options", "Relación de aspecto": "Aspect ratio",
   "Probar siguiente versión compatible": "Try next compatible version",
   "Elegir versión": "Choose version", "Elegir otra versión": "Choose another version",
   "Entrar con mi teléfono": "Sign in with my phone", "Escribe tu correo y tu contraseña.": "Enter your email and password.",

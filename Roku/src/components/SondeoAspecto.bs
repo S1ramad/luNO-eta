@@ -1,0 +1,10 @@
+sub init()
+    m.top.functionName = "sondea"
+end sub
+
+sub sondea()
+    req = m.top.solicitud
+    result = invalid
+    if req <> invalid then result = arProbe(req.url, req.formato)
+    m.top.resultado = result = invalid ? { found: false } : { found: true, w: result.w, h: result.h, dar: result.dar }
+end sub

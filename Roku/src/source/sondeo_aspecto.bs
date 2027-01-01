@@ -1,0 +1,62 @@
+' Task-only network access. Never print the stream URL.
+function arRangeHeader(event as object) as string
+    for each header in event.getResponseHeadersArray()
+        for each key in header
+            if lcase(key) = "content-range" then return header[key]
+        end for
+    end for
+    return ""
+end function
+
+function arFetch(url as string, first as double, last as double) as dynamic
+    port = CreateObject("roMessagePort")
+    transfer = CreateObject("roUrlTransfer")
+    fs = CreateObject("roFileSystem")
+    timer = CreateObject("roTimespan")
+    timer.mark()
+    path = "tmp:/luneta-aspect-" + rnd(1000000000).toStr()
+    transfer.setMessagePort(port) : transfer.setUrl(url)
+    transfer.setCertificatesFile("common:/certs/ca-bundle.crt") : transfer.initClientCertificates()
+    transfer.addHeader("Range", "bytes=" + arNumberText(first) + "-" + arNumberText(last))
+    transfer.addHeader("Accept-Encoding", "identity")
+    result = invalid : limit = last - first + 1
+    if transfer.asyncGetToFile(path) then
+        while timer.totalMilliseconds() < 4000
+            event = wait(50, port)
+            if type(event) = "roUrlEvent" then
+                if event.getResponseCode() = 206 then
+                    header = arRangeHeader(event) : stat = fs.stat(path)
+                    if stat <> invalid then
+                        total = arRangeLength(header, first, last, stat.size)
+                        if total > 0 and stat.size <= limit then
+                            data = CreateObject("roByteArray")
+                            if data.readFile(path, 0, stat.size) then result = { bytes: data, total: total }
+                        end if
+                    end if
+                end if
+                exit while
+            end if
+            ' Roku may write an intermediate .tmp file while downloading.
+            stat = fs.stat(path)
+            if stat <> invalid and stat.size > limit then exit while
+            stat = fs.stat(path + ".tmp")
+            if stat <> invalid and stat.size > limit then exit while
+        end while
+        transfer.asyncCancel()
+    end if
+    deleteFile(path) : deleteFile(path + ".tmp")
+    return result
+end function
+
+function arProbe(url as string, formato as string) as dynamic
+    if formato = "hls" or (lcase(left(url, 7)) <> "http://" and lcase(left(url, 8)) <> "https://") then return invalid
+    front = arFetch(url, 0.0, 131071.0)
+    if front = invalid then return invalid
+    result = arParse(front.bytes, false)
+    if result <> invalid then return result
+    if formato = "mp4" and front.total > 131072 then
+        tail = arFetch(url, front.total - 131072, front.total - 1)
+        if tail <> invalid then return arParse(tail.bytes, true)
+    end if
+    return invalid
+end function

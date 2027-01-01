@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="SondeoAspecto" extends="Task">
+    <interface>
+        <field id="solicitud" type="assocarray" />
+        <field id="resultado" type="assocarray" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/aspect.bs" />
+    <script type="text/brightscript" uri="pkg:/source/sondeo_aspecto.bs" />
+    <script type="text/brightscript" uri="SondeoAspecto.bs" />
+</component>

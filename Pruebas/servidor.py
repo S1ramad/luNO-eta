@@ -309,6 +309,31 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path
+        if p.startswith("/aspect/"):
+            name = urlsplit(p).path.removeprefix("/aspect/")
+            if name == "timeout":
+                time.sleep(1)
+                return self.out(500, b"")
+            if name in ("404", "500"):
+                return self.out(int(name), b"")
+            if name == "corrupt":
+                return self.out(206, b"not a media file", "application/octet-stream",
+                                {"Content-Range": "bytes 0-15/16"})
+            if name == "no-range":
+                return self.out(200, b"ignored range", "application/octet-stream")
+            if not re.fullmatch(r"[a-z0-9]+\.(mkv|mp4)", name):
+                return self.out(404, b"")
+            path = os.path.join(HERE, "fixtures", "aspect", name)
+            if not os.path.isfile(path): return self.out(404, b"")
+            data = open(path, "rb").read()
+            kind = "video/mp4" if name.endswith(".mp4") else "video/x-matroska"
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+            if not match: return self.out(200, data, kind, {"Accept-Ranges": "bytes"})
+            start = int(match[1]); end = min(int(match[2] or len(data) - 1), len(data) - 1)
+            if start > end or start >= len(data):
+                return self.out(416, b"", kind, {"Content-Range": f"bytes */{len(data)}"})
+            return self.out(206, data[start:end + 1], kind,
+                            {"Accept-Ranges": "bytes", "Content-Range": f"bytes {start}-{end}/{len(data)}"})
         if PREVIEW and p == "/preview-poster.svg":
             return self.out(200, b'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="#302560"/><circle cx="400" cy="225" r="110" fill="#a79dff"/></svg>', "image/svg+xml")
         if p.startswith("/link/api/v2/"): return self.stremio_request()

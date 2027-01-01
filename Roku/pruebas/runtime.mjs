@@ -9,14 +9,20 @@ export function runBrightScript(code, sources = [], options = {}) {
   const dir = mkdtempSync(join(tmpdir(), "luneta-brs-"));
   try {
     const file = join(dir, "test.brs"); writeFileSync(file, code);
-    const archive = unzipSync(readFileSync(resolve(root, "salida/luNO-eta-roku.zip")));
+    const archive = options.staging ? null : unzipSync(readFileSync(resolve(root, "salida/luNO-eta-roku.zip")));
     const files = ["bslib", "nucleo", ...sources].map(x => {
       const entry = x.includes("/") ? x : "source/" + x + ".brs";
-      if (!archive[entry]) throw new Error("Missing ZIP script " + entry);
+      const bytes = options.staging ? readFileSync(resolve(root, "salida/app", entry)) : archive[entry];
+      if (!bytes) throw new Error("Missing compiled script " + entry);
       const path = join(dir, entry.replaceAll("/", "_"));
-      writeFileSync(path, archive[entry]);
+      writeFileSync(path, bytes);
       return path;
     });
+    for (const [name, transform] of Object.entries(options.transforms || {})) {
+      const index = ["bslib", "nucleo", ...sources].indexOf(name);
+      if (index < 0) throw new Error("Unknown transform source " + name);
+      writeFileSync(files[index], transform(readFileSync(files[index], "utf8")));
+    }
     if (options.transport) {
       const original = readFileSync(files[1], "utf8");
       const replaced = original.replace(/^function red\(url as string, o = \{\} as object\) as object[\s\S]*?^end function/gim, () => options.transport);
