@@ -226,7 +226,8 @@ sub sondeaAspecto()
 end sub
 
 sub llegaAspecto(e as object)
-    if m.cerrado or m.sonda = invalid or e.getRoSGNode() <> m.sonda then return
+    if m.cerrado or m.sonda = invalid then return
+    if not m.sonda.isSameNode(e.getRoSGNode()) then return
     result = e.getData()
     if result <> invalid and result.found = true then
         m.darVerificado = { w: result.w, h: result.h, dar: result.dar }
@@ -245,6 +246,9 @@ sub telemetriaAspecto()
                 if info.width <> invalid and info.height <> invalid and info.width > 0 and info.height > 0 then
                     result = arResult(info.width, info.height, cdbl(info.width) / info.height)
                     if result <> invalid then
+                        if m.darRuntime <> invalid then
+                            if m.darRuntime.w = result.w and m.darRuntime.h = result.h then return
+                        end if
                         m.darRuntime = result : aplicaAspecto() : return
                     end if
                 end if
