@@ -19,3 +19,16 @@ Para capturar el arranque, activa el modo desarrollador y ejecuta
 El archivo queda en `Roku/salida/last-roku-log.txt`. Usa
 `-TimeoutSeconds 0` para mantener la captura abierta hasta pulsar Ctrl+C.
 Revisa el archivo antes de compartirlo.
+
+## Relación de aspecto
+
+Durante la reproducción, pulsa `*` y abre **Relación de aspecto**. Auto usa
+los metadatos del contenedor cuando están disponibles. Puedes elegir una
+relación manual para el video actual. La selección vuelve a Auto al cambiar
+de video. En el mismo menú puedes activar **Estadísticas** para ver el DAR y
+el rectángulo de video.
+
+Para revisar las referencias locales, ejecuta `npm run build --prefix Roku`.
+Las imágenes y la tabla de píxeles quedan en `Roku/salida/aspect-preview/`.
+El empaquetado verifica estas imágenes antes de crear el ZIP. Las referencias
+son simulaciones de geometría y requieren una prueba adicional en el Roku.
