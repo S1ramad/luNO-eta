@@ -29,7 +29,7 @@ end function
 function stApply(original as dynamic, op as object, ids as object) as object
     t = op.titulo : at = op.fecha
     if original = invalid then
-        item = { _id: t.id, type: t.tipo, name: t.nombre, poster: t.poster, removed: true, temp: true, _ctime: at,
+        item = { _id: t.id, "type": t.tipo, name: t.nombre, poster: t.poster, removed: true, temp: true, _ctime: at,
             state: { lastWatched: invalid, timeWatched: 0, timeOffset: 0, overallTimeWatched: 0, timesWatched: 0, flaggedWatched: 0, duration: 0, video_id: invalid, watched: invalid, noNotif: false } }
     else
         item = stClone(original)
@@ -68,7 +68,7 @@ function stProject(items as object) as object
     likes = {} : progress = {} : marks = {}
     for each key in items
         item = items[key]
-        t = titulo({ id: item._id, type: item.type, name: item.name, poster: item.poster, background: item.background })
+        t = titulo({ id: item._id, "type": item.type, name: item.name, poster: item.poster, background: item.background })
         if t <> invalid and item.state <> invalid then
             s = item.state : date_ = fecha(item._mtime)
             marks[t.id] = { movie: nm(s.flaggedWatched) > 0, watched: tx(s.watched) }

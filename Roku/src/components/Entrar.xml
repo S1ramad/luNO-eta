@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <component name="Entrar" extends="Group">
     <interface>
-        <field id="config" type="assocarray" onChange="empieza" />
+        <field id="config" type="assocarray" onChange="empieza" alwaysNotify="true" />
         <field id="accion" type="assocarray" alwaysNotify="true" />
         <field id="arriba" type="boolean" value="true" />
         <function name="tomaFoco" />
@@ -10,6 +10,5 @@
     <script type="text/brightscript" uri="pkg:/source/nucleo.bs" />
     <script type="text/brightscript" uri="pkg:/source/dibujo.bs" />
     <script type="text/brightscript" uri="pkg:/source/i18n.bs" />
-    <script type="text/brightscript" uri="pkg:/source/qr.bs" />
     <script type="text/brightscript" uri="EntrarStremio.bs" />
 </component>

@@ -46,7 +46,11 @@ function palabras(v as dynamic) as object
 end function
 function leer(s as string) as dynamic
     if s = "" then return invalid
-    return parseJson(s, "i")
+    try
+        return parseJson(s, "i")
+    catch e
+        return invalid
+    end try
 end function
 function cj(v as dynamic) as string
     return formatJson(v)
@@ -135,7 +139,17 @@ end function
 ' ¿Este Roku dibuja a 720p? Entonces le bastan fotos más chicas
 function chica() as boolean
     if m.chica = invalid then
-        d = CreateObject("roDeviceInfo") : m.chica = d.getUIResolution().height < 1080 or left(d.getVideoMode(), 3) = "720" or d.getModel() = "D209X"
+        m.chica = false
+        try
+            d = CreateObject("roDeviceInfo")
+            if d <> invalid then
+                res = aa(d.getUIResolution())
+                if res <> invalid then m.chica = nm(res.height) > 0 and nm(res.height) < 1080
+                if left(tx(d.getVideoMode()), 3) = "720" or tx(d.getModel()) = "D209X" then m.chica = true
+            end if
+        catch e
+            print "[luNO-eta] device:resolution-unavailable"
+        end try
     end if
     return m.chica
 end function
@@ -494,7 +508,7 @@ function encontrados(o as object) as object
     l = []
     for each x in li(o.results)
         if aa(x) <> invalid and tx(x.name) <> "" and tx(x.id) <> "" then
-            t = titulo({ id: "tmdb:" + tx(x.id), type: tx(x.t) = "movie" ? "movie" : "series", name: tx(x.name) }) : t.poster = foto(x.poster, "w500") : t.anio = tx(x.year) : l.push(t)
+            t = titulo({ id: "tmdb:" + tx(x.id), "type": tx(x.t) = "movie" ? "movie" : "series", name: tx(x.name) }) : t.poster = foto(x.poster, "w500") : t.anio = tx(x.year) : l.push(t)
         end if
     end for
     return l

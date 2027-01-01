@@ -1,5 +1,8 @@
 ' Código QR versión 6 con corrección M: alcanza para 106 letras, justo lo que mide el link de entrada. Regresa los renglones de cuadros negros: [x, y, largo].
-function qr(texto as string) as object
+function qr(texto as dynamic) as object
+    if type(texto) <> "String" and type(texto) <> "roString" then return []
+    if len(texto) = 0 or len(texto) > 106 then return []
+    if not CreateObject("roRegex", "^[ -~]+$", "").isMatch(texto) then return []
     n = 41 : t = [] : fijo = []
     for i = 0 to n * n - 1
         t.push(0) : fijo.push(false)

@@ -40,11 +40,11 @@ function stCatalogIndex(providers as object) as object
     end for
     videos = false : diagnostics = [] : home = []
     for each p in providers
-        m = p.manifest : found = []
-        for each resource in li(m.resources)
+        manifest_ = p.manifest : found = []
+        for each resource in li(manifest_.resources)
             if tx(resource) = "stream" or (aa(resource) <> invalid and tx(resource.name) = "stream") then videos = true
         end for
-        for each c in li(m.catalogs)
+        for each c in li(manifest_.catalogs)
             if aa(c) <> invalid and tx(c.id) <> "" and tx(c.type) <> "" then
                 platform = stCatalogPlatform(c) : skip = false
                 for each e in li(c.extra)
@@ -64,7 +64,7 @@ function stCatalogIndex(providers as object) as object
                 end if
             end if
         end for
-        diagnostics.push({ nombre: tx(m.name), shelves: found })
+        diagnostics.push({ nombre: tx(manifest_.name), shelves: found })
     end for
     return { nombre: "Stremio", estantes: shelves, videos: videos, diagnostics: diagnostics, home: home, catalogos: true }
 end function
@@ -118,9 +118,9 @@ function stCatalogFetch(base as string, id as string, kind as string, extras as 
     raw = addon(base, stCatalogPath(id, kind, extras, skip))
     if fallo(raw) then return raw
     result = []
-    for each m in li(raw.metas)
-        if aa(m) <> invalid then
-            x = {} : x.append(m)
+    for each meta_ in li(raw.metas)
+        if aa(meta_) <> invalid then
+            x = {} : x.append(meta_)
             if tx(x.type) <> "movie" and tx(x.type) <> "series" then
                 x.type = li(x.videos).count() > 0 ? "series" : "movie"
             end if

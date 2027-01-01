@@ -238,12 +238,10 @@ function enEspanol() as boolean
     return m.ver.latino
 end function
 function quiereSubs() as boolean
-    r = CreateObject("roRegistrySection", "luneta") : return not r.exists("sinSubtitulos")
+    return m.vista = invalid or tx(m.vista.subtitlePref) <> "off"
 end function
 sub guardaSubs(on as boolean)
-    r = CreateObject("roRegistrySection", "luneta")
-    if on then r.delete("sinSubtitulos") else r.write("sinSubtitulos", "1")
-    r.flush()
+    ordenar_({ f: "subtitle", pref: on ? "smart" : "off" })
 end sub
 ' Si el audio no está en español se ponen solos en español: primero los del archivo; si no, los de OpenSubtitles
 sub decide()

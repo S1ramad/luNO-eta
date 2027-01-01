@@ -1,11 +1,13 @@
 ' Quien manda: qué pantalla se ve, el menú, las preguntas y el video.
 sub init()
+    print "[luNO-eta] escena:init-start"
     reg = CreateObject("roRegistrySection", "luneta")
     m.global.addFields({ appLanguage: reg.exists("language") and reg.read("language") = "en" ? "en" : "es" })
     m.top.backgroundUri = "" : m.top.backgroundColor = TINTA() : a = CreateObject("roHttpAgent") : a.setCertificatesFile("common:/certs/ca-bundle.crt") : a.initClientCertificates() : m.top.setHttpAgent(a)
     m.paginas = m.top.createChild("Group") : m.aqui = m.top.createChild("Group") : m.menuG = m.top.createChild("Group") : m.encima = m.top.createChild("Group") : m.videoG = m.top.createChild("Group") : m.pila = [] : m.etapa = "" : m.seq = 0 : m.quien = ""
-    m.cuenta = m.top.createChild("Cuenta") : m.global.addFields({ cuenta: m.cuenta, base: FABRICA(), stProviders: [], corazones: {}, arte: fondosGuardados(), taller: CreateObject("roSGNode", "Group") }) : m.cuenta.observeField("vista", "cambio") : m.cuenta.observeField("manifiesto", "cambioManifiesto") : m.cuenta.control = "run" : entrada()
-    d = CreateObject("roDeviceInfo") : m.pinta = m.top.createChild("Timer") : m.pinta.duration = 25 : m.pinta.observeField("fire", "fondosDeHoy") : m.pinta.control = "start" : print "LUNETA "; VERSION(); " "; d.getModel(); " "; d.getUIResolution().height; " "; d.getVideoMode(); " chica "; chica()
+    m.cuenta = m.top.createChild("Cuenta") : m.global.addFields({ cuenta: m.cuenta, base: FABRICA(), stProviders: [], corazones: {}, arte: {}, taller: CreateObject("roSGNode", "Group") }) : m.cuenta.observeField("vista", "cambio") : m.cuenta.observeField("manifiesto", "cambioManifiesto") : m.cuenta.control = "run" : entrada()
+    m.pinta = m.top.createChild("Timer") : m.pinta.duration = 25 : m.pinta.observeField("fire", "fondosDeHoy") : m.pinta.control = "start"
+    print "[luNO-eta] escena:init-done"
 end sub
 ' Entrada: las nubes se van deshaciendo y dejan ver la luna del logo. No estorba: lo de atrás se sigue cargando
 sub entrada()
@@ -41,11 +43,6 @@ sub entro()
     m.top.removeChild(m.entrada) : m.top.removeChild(m.sale) : m.entrada = invalid
 end sub
 ' Los fondos de los géneros salen de su Top 10 de hoy. Se buscan una vez al día, con calma, y se guardan
-function fondosGuardados() as object
-    o = parseJson(readAsciiFile("cachefs:/arte.json"))
-    if type(o) = "roAssociativeArray" then return o
-    return parseJson(readAsciiFile("pkg:/arte.json"))
-end function
 sub fondosDeHoy()
     a = m.global.arte
     if a = invalid or a.dia <> hoy() then pedir({ f: "arte" }, "llegaArte")
@@ -90,6 +87,7 @@ end sub
 ' Pantallas
 
 sub abre(tipo as string, config as object, id as string)
+    print "[luNO-eta] screen:"; tipo
     if m.pila.count() > 0 then m.pila.peek().n.visible = false
     if m.pila.count() > 6 then
         m.paginas.removeChild(m.pila[1].n) : m.pila.delete(1)

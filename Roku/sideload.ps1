@@ -9,9 +9,9 @@ if (-not [System.Net.IPAddress]::TryParse($RokuIp, [ref]$address) -or
     throw "Supply the Roku's local IPv4 address."
 }
 $octets = $address.GetAddressBytes()
-if (-not ($octets[0] -eq 10 -or $octets[0] -eq 192 -and $octets[1] -eq 168 -or
-    $octets[0] -eq 172 -and $octets[1] -ge 16 -and $octets[1] -le 31 -or
-    $octets[0] -eq 169 -and $octets[1] -eq 254)) {
+if (-not (($octets[0] -eq 10) -or ($octets[0] -eq 192 -and $octets[1] -eq 168) -or
+    ($octets[0] -eq 172 -and $octets[1] -ge 16 -and $octets[1] -le 31) -or
+    ($octets[0] -eq 169 -and $octets[1] -eq 254))) {
     throw "The Roku address must be on a private local network."
 }
 Push-Location $PSScriptRoot

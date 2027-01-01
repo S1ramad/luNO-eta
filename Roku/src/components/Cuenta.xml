@@ -17,5 +17,6 @@
     <script type="text/brightscript" uri="pkg:/source/watched_bitfield.bs" />
     <script type="text/brightscript" uri="pkg:/source/curva.brs" />
     <script type="text/brightscript" uri="pkg:/source/cripto.brs" />
+    <script type="text/brightscript" uri="pkg:/source/qr.bs" />
     <script type="text/brightscript" uri="Cuenta.bs" />
 </component>

@@ -13,7 +13,13 @@ sub stStartQr()
     if left(lcase(url), 25) <> "https://link.stremio.com/" or code = "" or len(url) > 106 then
         m.falla = "El código de Stremio no es válido." : publicar() : return
     end if
-    m.qr = { st: true, codigo: code, url: url, pregunta: m.reloj.totalMilliseconds() + 3000, vence: m.reloj.totalMilliseconds() + 270000 }
+    rows = []
+    try
+        rows = qr(url)
+    catch e
+        print "[luNO-eta] qr:unavailable"
+    end try
+    m.qr = { st: true, rows: rows, codigo: code, url: url, pregunta: m.reloj.totalMilliseconds() + 3000, vence: m.reloj.totalMilliseconds() + 270000 }
     publicar()
 end sub
 function stLogin(key as string) as boolean
@@ -23,7 +29,9 @@ function stLogin(key as string) as boolean
     if u.id = "" then u.id = tx(r.result.id)
     if u.id = "" then return false
     guardar("stKey", key) : guardar("stUser", formatJson(u)) : m.qr = invalid
-    stActivate(key, u) : return true
+    stActivate(key, u)
+    print "[luNO-eta] st:linked"
+    return true
 end function
 sub stActivate(key as string, u as object)
     m.stKey = key : m.stUser = u : m.stSection = "stq:" + u.id
@@ -184,7 +192,7 @@ sub stSync()
     m.stNext = m.reloj.totalMilliseconds() + 60000 : publicar()
 end sub
 sub stLogout()
-    stApi("logout", { type: "Logout", authKey: m.stKey })
+    stApi("logout", { "type": "Logout", authKey: m.stKey })
     ' Retain unacknowledged operations under this account's ID until it signs in again.
     stClearSection("sta:" + m.stUser.id)
     guardar("stKey", "") : guardar("stUser", "")
@@ -210,10 +218,14 @@ sub guardar(k as string, v as string)
 end sub
 
 sub correr()
+    print "[luNO-eta] cuenta:start"
+    m.global.arte = fondosGuardados()
     m.port = CreateObject("roMessagePort") : m.top.observeField("orden", m.port) : m.reloj = CreateObject("roTimespan") : m.reloj.mark()
-    m.sesion = leer(guardado("sesion")) : m.invitado = guardado("sinCuenta") <> "" : m.perfil = invalid : u = aa(leer(guardado("perfil"))) : m.ultimo = u = invalid ? "" : tx(u.id) : m.perfiles = [] : m.aviso = "" : m.falla = "" : m.qr = invalid
+    m.sesion = aa(leer(guardado("sesion"))) : m.invitado = guardado("sinCuenta") <> "" : m.perfil = invalid : u = aa(leer(guardado("perfil"))) : m.ultimo = u = invalid ? "" : tx(u.id) : m.perfiles = [] : m.aviso = "" : m.falla = "" : m.qr = invalid
     m.plan = -1 : m.visto = -1000000 : m.seq = 0 : m.gustoAntes = "" : m.manif = invalid : m.base = "" : cargar() : escogeAddon()
-    m.stKey = guardado("stKey") : m.stUser = leer(guardado("stUser")) : m.stNext = -1
+    m.stKey = guardado("stKey") : m.stUser = aa(leer(guardado("stUser"))) : m.stNext = -1
+    if m.stUser <> invalid and tx(m.stUser.id) = "" then m.stUser = invalid
+    if m.stUser = invalid then m.stKey = ""
     if m.stKey <> "" and m.stUser <> invalid then
         stActivate(m.stKey, m.stUser)
     else
@@ -278,7 +290,7 @@ sub hacer(o as object)
         if m.perfil <> invalid then
             m.perfil.gustos = [] : j = []
             for each t in parte(o.titulos, 0, 20)
-                x = titulo({ id: t.id, type: t.tipo, name: t.nombre, poster: t.poster }) : m.perfil.gustos.push(x) : j.push(tituloJson(x))
+                x = titulo({ id: t.id, "type": t.tipo, name: t.nombre, poster: t.poster }) : m.perfil.gustos.push(x) : j.push(tituloJson(x))
             end for
             m.perfil.crudo.tastes = leer("[" + junta(j, ",") + "]") : guardar("perfil", cj(m.perfil.crudo)) : publicar()
             r = nube("PATCH", "rest/v1/profiles?id=eq." + m.perfil.id, "{" + chr(34) + "tastes" + chr(34) + ":[" + junta(j, ",") + "]}", "return=minimal")
@@ -306,7 +318,7 @@ sub hacer(o as object)
             stProjectPending() : publicar() : stSync()
         end if
     else if f = "stremioClave" then
-        r = stApi("login", { type: "Login", email: o.correo, password: o.clave, facebook: false })
+        r = stApi("login", { "type": "Login", email: o.correo, password: o.clave, facebook: false })
         bien = r.ok and aa(r.result) <> invalid and tx(r.result.authKey) <> ""
         if bien then bien = stLogin(r.result.authKey)
         m.top.hecho = { bien: bien, texto: bien ? "" : "No se pudo iniciar sesión en Stremio." }
@@ -411,7 +423,7 @@ sub publicar()
     subpref = guardado("subtitle")
     if subpref = "" then subpref = "smart"
       pending_ = m.stKey <> "" and m.stPending <> invalid ? m.stPending.count() : 0
-      m.top.vista = { seq: m.seq, etapa: m.sesion = invalid and not m.invitado ? "entrar" : m.sesion <> invalid and m.perfil = invalid ? "perfiles" : "app", correo: m.stKey <> "" and m.stUser <> invalid ? m.stUser.email : m.sesion = invalid ? "" : m.sesion.correo, perfiles: perfiles, ultimo: m.ultimo, perfil: m.perfil = invalid ? invalid : paraVer(m.perfil), lista: lista_, seguir: seguir, masSeries: series > 0, aviso: m.aviso, falla: m.falla, qr: m.qr = invalid ? "" : m.qr.url, qrCode: m.qr = invalid ? "" : tx(m.qr.codigo), audio: a = "" ? "original" : a, subtitlePref: subpref, base: m.base, propio: guardado("addon") <> "", pendiente: m.pendiente = true or pending_ > 0, pendingCount: pending_, stremio: m.stKey <> "", legacy: instr(1, CASA(), "tu-proyecto") = 0 }
+      m.top.vista = { seq: m.seq, etapa: m.sesion = invalid and not m.invitado ? "entrar" : m.sesion <> invalid and m.perfil = invalid ? "perfiles" : "app", correo: m.stKey <> "" and m.stUser <> invalid ? m.stUser.email : m.sesion = invalid ? "" : m.sesion.correo, perfiles: perfiles, ultimo: m.ultimo, perfil: m.perfil = invalid ? invalid : paraVer(m.perfil), lista: lista_, seguir: seguir, masSeries: series > 0, aviso: m.aviso, falla: m.falla, qr: m.qr = invalid ? "" : m.qr.url, qrCode: m.qr = invalid ? "" : tx(m.qr.codigo), qrRows: m.qr = invalid ? [] : li(m.qr.rows), audio: a = "" ? "original" : a, subtitlePref: subpref, base: m.base, propio: guardado("addon") <> "", pendiente: m.pendiente = true or pending_ > 0, pendingCount: pending_, stremio: m.stKey <> "", legacy: instr(1, CASA(), "tu-proyecto") = 0 }
 end sub
 function paraVer(p as object) as object
     return { id: p.id, nombre: p.nombre, color: p.color, cara: p.cara, foto: tx(p.foto), gustos: p.gustos }
@@ -429,7 +441,7 @@ function miArchivo() as string
 end function
 sub cargar()
     m.gustan = {} : m.vistos = {} : m.nuevosG = {} : m.nuevosV = {} : m.historial = {} : o = leer(guardado(miArchivo()))
-    if o = invalid then return
+    if aa(o) = invalid then return
     for each x in li(o.g)
         g = gustoDe(x)
         if g <> invalid then
@@ -859,4 +871,29 @@ function subir(tabla as string, llaves as string, l as object) as boolean
     end if
     if left(r.detalle, 3) = "400" then return true
     m.falla = r.texto : return false
+end function
+
+' Read cached artwork on the Task thread. Invalid cache data is disposable.
+function fondosGuardados() as object
+    try
+        fs = CreateObject("roFileSystem")
+        raw = ""
+        if fs <> invalid and fs.exists("cachefs:/arte.json") then raw = readAsciiFile("cachefs:/arte.json")
+        if raw <> invalid and raw <> "" then
+            cached = aa(leer(raw))
+            if cached <> invalid then return cached
+        end if
+    catch e
+        print "[luNO-eta] artwork:cache-unavailable"
+    end try
+    try
+        raw = readAsciiFile("pkg:/arte.json")
+        if raw <> invalid and raw <> "" then
+            bundled = aa(leer(raw))
+            if bundled <> invalid then return bundled
+        end if
+    catch e
+        print "[luNO-eta] artwork:bundle-unavailable"
+    end try
+    return {}
 end function

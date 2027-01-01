@@ -50,11 +50,11 @@ function abrirCaja(t as object, cerrada_ as string) as string
     nonce = [] : for i = 32 to 43 : nonce.push(d[i]) : end for
     cerrado = CreateObject("roByteArray") : for i = 44 to n - 17 : cerrado.push(d[i]) : end for
     ' El sello se revisa antes de creerle a lo que viene adentro
-    unavez = bloque(llave, nonce, 0) : m = CreateObject("roByteArray") : for each x in cerrado : m.push(x) : end for
-    while m.count() mod 16 <> 0 : m.push(0) : end while
-    for i = 0 to 7 : m.push(0) : end for
-    l = cerrado.count() : for i = 0 to 7 : m.push(l mod 256) : l = l \ 256 : end for
-    sello = poly(unavez, m) : mal = 0
+    unavez = bloque(llave, nonce, 0) : mensaje_ = CreateObject("roByteArray") : for each x in cerrado : mensaje_.push(x) : end for
+    while mensaje_.count() mod 16 <> 0 : mensaje_.push(0) : end while
+    for i = 0 to 7 : mensaje_.push(0) : end for
+    l = cerrado.count() : for i = 0 to 7 : mensaje_.push(l mod 256) : l = l \ 256 : end for
+    sello = poly(unavez, mensaje_) : mal = 0
     for i = 0 to 15
         if sello[i] <> d[n - 16 + i] then mal = mal + 1
     end for
@@ -101,16 +101,16 @@ sub paso(s as object, x as integer, y as integer, z as integer, g as integer)
     end if
 end sub
 ' Poly1305 con pedazos de 8 bits: es corto y solo se usa una vez
-function poly(k as object, m as object) as object
+function poly(k as object, mensaje_ as object) as object
     r = [] : for i = 0 to 15 : r.push(k[i]) : end for
     for each i in [3, 7, 11, 15] : r[i] = r[i] and 15 : end for
     for each i in [4, 8, 12] : r[i] = r[i] and 252 : end for
     r.push(0) : h = [] : for i = 0 to 16 : h.push(0) : end for
-    for b = 0 to m.count() - 1 step 16
+    for b = 0 to mensaje_.count() - 1 step 16
         c = 0
         for i = 0 to 16
             v = 1
-            if i < 16 then v = m[b + i]
+            if i < 16 then v = mensaje_[b + i]
             c = c + h[i] + v : h[i] = c and 255 : c = c \ 256
         end for
         x = []

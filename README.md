@@ -39,6 +39,8 @@ To build without installing, run `npm run build --prefix Roku`. Run `npm test --
 
 See [Roku developer setup](https://developer.roku.com/dev/docs/developer-setup) for the official device instructions. Physical playback and remote navigation should be checked on the target Roku model.
 
+To capture startup logs, run `./Roku/debug-log.ps1 -RokuIp 192.168.1.160` before opening the channel. Replace the example address with your Roku's IP. The script saves a redacted log to `Roku/salida/last-roku-log.txt`. Review it before sharing.
+
 ## Building and testing
 
 Run `npm test --prefix WebCore` and `python -B -m unittest discover -s Pruebas -p 'test_*.py'`. Run `node armar.mjs` from `Web/` and `Windows/` to build their interface bundles. Run `dotnet build Windows/programa/Luneta.csproj` for the native host. For an automated Edge smoke test on Windows, run `node Web/pruebas/preview.mjs`.

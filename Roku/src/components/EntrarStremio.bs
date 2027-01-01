@@ -1,4 +1,5 @@
 sub init()
+    print "[luNO-eta] entrar:init"
     m.top.focusable = true : m.cuenta = m.global.cuenta
     imagen(m.top, "pkg:/imagenes/entrada.png", 0, 0, 1920, 1080)
     imagen(m.top, "pkg:/imagenes/luna.png", 200, 170, 128, 128)
@@ -14,6 +15,7 @@ sub init()
     m.clock = CreateObject("roTimespan") : m.cuenta.observeFieldScoped("vista", "cambio")
 end sub
 sub empieza()
+    print "[luNO-eta] entrar:request"
     ordenar_({ f: "qr" }) : cambio()
 end sub
 sub cambio()
@@ -29,10 +31,16 @@ sub cambio()
     if v.qr = "" then
         m.estado.text = lunTranslate("Preparando el código…") : return
     end if
-    for each row in qr(v.qr)
+    rows = li(v.qrRows)
+    if rows.count() = 0 then
+        m.estado.text = tx(v.qrCode)
+        return
+    end if
+    for each row in rows
         c = m.codigo.createChild("Rectangle")
         c.setFields({ translation: [row[0] * 12, row[1] * 12], width: row[2] * 12, height: 12, color: TINTA() })
     end for
+    print "[luNO-eta] qr:ready"
     tic()
 end sub
 sub tic()

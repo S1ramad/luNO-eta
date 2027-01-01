@@ -1,7 +1,23 @@
 sub Main()
-    s = CreateObject("roSGScreen") : p = CreateObject("roMessagePort") : s.setMessagePort(p) : s.createScene("Escena") : s.show()
+    print "[luNO-eta] main:start"
+    s = CreateObject("roSGScreen")
+    p = CreateObject("roMessagePort")
+    if s = invalid or p = invalid then
+        print "[luNO-eta] main:screen-unavailable"
+        return
+    end if
+    s.setMessagePort(p)
+    scene = s.createScene("Escena")
+    if scene = invalid then
+        print "[luNO-eta] main:scene-failed"
+        return
+    end if
+    print "[luNO-eta] main:scene-created"
+    s.show()
     while true
         e = wait(0, p)
-        if type(e) = "roSGScreenEvent" and e.isScreenClosed() then return
+        if type(e) = "roSGScreenEvent" then
+            if e.isScreenClosed() then return
+        end if
     end while
 end sub
