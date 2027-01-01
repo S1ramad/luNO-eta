@@ -3,12 +3,20 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { unzipSync } from "fflate";
 const root = fileURLToPath(new URL("../", import.meta.url));
 export function runBrightScript(code, sources = [], options = {}) {
   const dir = mkdtempSync(join(tmpdir(), "luneta-brs-"));
   try {
     const file = join(dir, "test.brs"); writeFileSync(file, code);
-    const files = ["bslib", "nucleo", ...sources].map(x => resolve(root, "salida/app/source", x + ".brs"));
+    const archive = unzipSync(readFileSync(resolve(root, "salida/luNO-eta-roku.zip")));
+    const files = ["bslib", "nucleo", ...sources].map(x => {
+      const entry = x.includes("/") ? x : "source/" + x + ".brs";
+      if (!archive[entry]) throw new Error("Missing ZIP script " + entry);
+      const path = join(dir, entry.replaceAll("/", "_"));
+      writeFileSync(path, archive[entry]);
+      return path;
+    });
     if (options.transport) {
       const original = readFileSync(files[1], "utf8");
       const replaced = original.replace(/^function red\(url as string, o = \{\} as object\) as object[\s\S]*?^end function/gim, () => options.transport);

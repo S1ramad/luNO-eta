@@ -3,6 +3,7 @@ import { createRequire } from "node:module"; import { writeFileSync, readFileSyn
 const require = createRequire(import.meta.url), brs = require("brs-node"), root = path.resolve(import.meta.dirname, "../salida/app"), log = []; let frame = null, frames = 0, registro = null;
 const base = path.join(path.dirname(require.resolve("brs-node")), "../assets");
 export async function correr(guion, { registry = new Map(), app = root } = {}) {
+  log.length = 0; frames = 0; frame = null; registro = null;
   const espera = ms => new Promise(r => setTimeout(r, ms));
   const shared = new SharedArrayBuffer(8192);
   // Un video de mentira: contesta lo que contestaría el Roku al darle play, pausa o saltar
