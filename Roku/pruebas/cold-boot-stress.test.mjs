@@ -27,7 +27,7 @@ function runScenario(scenario) {
     const child = spawn(process.execPath, [fileURLToPath(new URL("./cold-boot-runner.mjs", import.meta.url)), scenario],
       { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let output = "", errors = "", complete = false;
-    const timer = setTimeout(() => { child.kill(); reject(new Error("SceneGraph timeout: " + errors)); }, 45000);
+    const timer = setTimeout(() => { child.kill(); reject(new Error("SceneGraph timeout: " + errors)); }, 90000);
     child.stderr.on("data", data => { errors += data; });
     child.stdout.on("data", data => {
       output += data;
@@ -49,7 +49,7 @@ function runScenario(scenario) {
   });
 }
 
-test("compiled SceneGraph cold boot survives offline and corrupt registry scenarios", { timeout: 150000 }, async () => {
+test("compiled SceneGraph cold boot survives offline and corrupt registry scenarios", { timeout: 210000 }, async () => {
   for (const scenario of ["offline", "corrupt", "qr", "linked"]) {
       const output = (await runScenario(scenario)).join("\n");
       assert.match(output, /escena:init-done/);
@@ -61,6 +61,9 @@ test("compiled SceneGraph cold boot survives offline and corrupt registry scenar
       if (scenario === "linked") {
         assert.match(output, /st:linked/);
         assert.match(output, /screen:Filas/);
+        for (const step of ["settings", "preferences", "detail", "versions", "play", "exit", "signout", "done"])
+          assert.match(output, new RegExp("TEST-CYCLE:" + step), step);
+        assert.match(output, /LUNETA estado playing/);
       }
   }
 });

@@ -41,22 +41,34 @@ try {
   const replaced = original.replace(/^function red\(url as string, o = \{\} as object\) as object[\s\S]*?^end function/gim, () => transport);
   if (replaced === original) throw new Error("Cannot replace network transport");
   writeFileSync(path, replaced);
+  if (scenario === "linked") {
+    // Drive real scene methods in the simulator, with media resolution stubbed.
+    const scene = join(dir, "components/Escena.brs");
+    const script = readFileSync(scene, "utf8");
+    const instrumented = script.replace(/^sub cambio\(\)/im, `sub cambio()
+      if m.cuenta <> invalid and m.cuenta.vista <> invalid then
+          if m.cuenta.vista.etapa = "app" then pruebaIniciaCiclo()
+      end if`);
+    if (instrumented === script) throw new Error("Cannot instrument scene");
+    writeFileSync(scene, instrumented + "\n" + readFileSync(join(root, "pruebas/ciclo-fixture.brs"), "utf8"));
+    const pedido = join(dir, "components/Pedido.brs");
+    const task = readFileSync(pedido, "utf8");
+    const stub = task.replace(/^function abrir\(url as string, archivo as string\) as object[\s\S]*?^end function/gim,
+      'function abrir(url as string, archivo as string) as object\n return { formato: "hls", url: url, indice: false }\nend function');
+    if (stub === task) throw new Error("Cannot stub media resolution");
+    writeFileSync(pedido, stub);
+  }
   const registry = scenario === "corrupt" ? new Map([
     [prefix + "sesion", "{"], [prefix + "perfil", "["], [prefix + "stUser", '"bad"'],
     [prefix + "stKey", ""], [prefix + "biblioteca", "{broken"]
   ]) : new Map();
-  const log = await correr(async ({ espera, tecla }) => {
-    await espera(scenario === "linked" ? 12000 : 4500);
+  const log = await correr(async ({ espera, tecla, log }) => {
+    if (scenario === "linked") {
+      for (let i = 0; i < 260 && !log.some(x => x.includes("TEST-CYCLE:done")); i++) await espera(250);
+    } else await espera(4500);
     if (scenario === "corrupt") {
       await tecla("down", 3, 100);
       await tecla("up", 3, 100);
-    }
-    if (scenario === "linked") {
-      await tecla("left"); await espera(700);
-      await tecla("down", 4); await tecla("ok"); await espera(1500);
-      await tecla("back"); await espera(700);
-      await tecla("right"); await tecla("ok"); await espera(1500);
-      await tecla("back"); await tecla("back");
     }
   }, { app: dir, registry });
   report = log;
